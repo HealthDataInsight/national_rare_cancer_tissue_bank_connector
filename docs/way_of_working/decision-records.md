@@ -87,7 +87,7 @@ way_of_working new decision_record "Use Markdown Any Decision Records"
 **Supersede existing ADR:**
 
 1. Create new ADR
-2. Update old ADR status to "superseded by [0XXX-new-title.md](0XXX-new-title.md)"
+2. Update old ADR status to "superseded by `0XXX-new-title.md`"
 3. Explain what changed in new ADR
 
 ## Enforcement
@@ -192,4 +192,4 @@ or over-fetching impacts performance.
 [wow]: https://github.com/HealthDataInsight/way_of_working
 [gds-way]: https://gds-way.digital.cabinet-office.gov.uk/standards/architecture-decisions.html
 [gh-pr]: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests
-[wow-cli]: ../cli.md
+[wow-cli]: https://github.com/HealthDataInsight/way_of_working
