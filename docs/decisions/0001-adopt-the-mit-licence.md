@@ -39,7 +39,7 @@ Chosen option: "MIT Licence", because it is permissive, short, widely understood
 
 ### MIT Licence
 
-* Good, because it is short, simple and well understood.
+* Good, because it is short, clear and well understood.
 * Good, because it is highly permissive and compatible with most other licences.
 * Neutral, because it offers no explicit patent grant.
 
