@@ -5,7 +5,7 @@
 <!-- Way of Working: Additional Badge Holder Start -->
 <!-- Way of Working: Badge Holder End -->
 
-A connector for the National Rare Cancer Tissue Bank Discovery project, maintained by [Health Data Insight](https://github.com/HealthDataInsight).
+A connector for the National Rare Cancer Tissue Bank Discovery project, maintained by [Health Data Insight CIC](https://github.com/HealthDataInsight).
 
 ## Licence
 
