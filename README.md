@@ -6,3 +6,7 @@
 <!-- Way of Working: Badge Holder End -->
 
 A connector for the National Rare Cancer Tissue Bank Discovery project, maintained by [Health Data Insight](https://github.com/HealthDataInsight).
+
+## Licence
+
+This project is licensed under the terms of the [MIT Licence](LICENSE). See [ADR 0001](docs/decisions/0001-adopt-the-mit-licence.md) for the rationale.
