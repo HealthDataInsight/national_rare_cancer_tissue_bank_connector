@@ -1,2 +1,25 @@
 megalinter-reports/
 .rubocop-https---*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Lab-side lookup DB (plain sample ids) — never commit
+/db/*.sqlite
+
+# The working folder: the SDE-supplied script plus each run's pseudonymised
+# bundle — never commit any of it (the folder is created at runtime)
+/out/
+
+# The EE-SDE-supplied signing script — never committed, wherever the data
+# provider drops it (all three names it may arrive under)
+create_manifest.sh
+create_manifest.ps1
+create_manifest_powershell.txt
+
+# Local secrets (salt, key passphrase) — copy .env.example to .env
+.env

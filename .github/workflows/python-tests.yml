@@ -1,0 +1,40 @@
+---
+name: Python tests
+
+on: # yamllint disable-line rule:truthy
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Oldest supported (pyproject requires-python) and the pinned dev
+        # version (mise.toml).
+        python-version: ["3.9", "3.13"]
+    env:
+      # Override mise.toml's pinned Python with the matrix version, and skip
+      # the other dev tools (node, uv): the tests are pure stdlib.
+      MISE_PYTHON_VERSION: ${{ matrix.python-version }}
+      MISE_ENABLE_TOOLS: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v5
+        with:
+          cache_key: "{{default}}-python${{ matrix.python-version }}"
+      # Pure stdlib — paramiko is only needed to ship, not to test. The
+      # signing end-to-end tests SKIP here: they need the EE-SDE-supplied
+      # manifest script, which is deliberately not in the repository. Run
+      # them locally with the script placed in manifest/.
+      # The tests hash with the production salts (and nothing else), from
+      # repository secrets; without them the suite fails rather than skips.
+      - name: Run test suite
+        env:
+          NDRS_PSEUDO_SALT: ${{ secrets.NDRS_PSEUDO_SALT }}
+          TISSUE_BANK_PSEUDO_SALT: ${{ secrets.TISSUE_BANK_PSEUDO_SALT }}
+        run: mise run tests

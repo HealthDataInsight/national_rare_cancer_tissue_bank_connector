@@ -1,0 +1,212 @@
+"""CLI precondition tests: bad state must fail BEFORE the expensive stages."""
+import csv
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import env
+import lookup
+import pseudonymise
+import salts
+import ship_to_sde
+import tissue_to_sde
+
+NDRS_SALT, TISSUE_BANK_SALT = salts.load()
+
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+class PrepareEarlyValidation(unittest.TestCase):
+    def setUp(self):
+        # Point out/ and the lookup DB at throwaway locations for each test.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "out"
+        self.out.mkdir()
+        db = Path(tmp.name) / "db" / "sample_lookup.sqlite"
+        for patcher in (mock.patch.object(tissue_to_sde, "OUT_DIR", self.out),
+                        mock.patch.dict(os.environ, {
+                            lookup.DB_ENV_VAR: str(db),
+                            # Only read by signing, which these tests never reach.
+                            tissue_to_sde.PRIVATE_KEY_ENV_VAR: "unused.pem"})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _args(self, *extra):
+        return tissue_to_sde.parse_args(
+            ["--input", str(FIXTURES / "sample_extract.csv"), *extra])
+
+    def test_cli_surface_is_input_only(self):
+        # The prepare step accepts only --input (and -v); removed switches
+        # must be rejected, not silently ignored.
+        for flag in ("--no-ship", "--output-name=x.csv", "--sftp-host=h",
+                     "--manifest-script=s", "--no-lookup", "--prune-stale"):
+            with self.subTest(flag=flag), self.assertRaises(SystemExit):
+                self._args(flag)
+
+    def test_default_output_name_is_provider_plus_utc_timestamp(self):
+        from datetime import datetime, timezone
+        fixed = datetime(2026, 11, 6, 12, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(tissue_to_sde.default_output_name("RGT", fixed),
+                         "tissue_extract_RGT_20261106T120000Z.csv")
+        # The live default matches the pattern (sortable, no colons).
+        self.assertRegex(tissue_to_sde.default_output_name("RGT"),
+                         r"^tissue_extract_RGT_\d{8}T\d{6}Z\.csv$")
+        # A non-alphanumeric provider must not reach a filename.
+        with self.assertRaises(ValueError):
+            tissue_to_sde.default_output_name("R GT/..")
+
+    def test_peek_provider_reads_from_data(self):
+        self.assertEqual(
+            tissue_to_sde.peek_provider(FIXTURES / "sample_extract.csv"), "RGT")
+
+    def test_each_run_gets_its_own_timestamped_folder(self):
+        # Two runs must not share a folder: outputs land in out/<UTC stamp>/.
+        with mock.patch.object(tissue_to_sde.manifest_bundle, "build_bundle",
+                               side_effect=RuntimeError("stop")), \
+                self.assertLogs("tissue_to_sde", "INFO"):
+            with self.assertRaisesRegex(RuntimeError, "stop"):
+                tissue_to_sde.run(self._args())
+        (run_dir,) = [d for d in self.out.iterdir() if d.is_dir()]
+        self.assertRegex(run_dir.name, r"^\d{8}T\d{6}Z$")
+        (csv_file,) = run_dir.glob("tissue_extract_RGT_*.csv")
+
+    def test_lookup_db_inside_out_dir_rejected(self):
+        # Every data file in out/ is signed and shipped; a lookup DB
+        # (plain sample ids) relocated in there must be refused up front.
+        inside = self.out / "sample_lookup.sqlite"
+        with mock.patch.dict(os.environ, {lookup.DB_ENV_VAR: str(inside)}):
+            with self.assertRaisesRegex(ValueError, lookup.DB_ENV_VAR):
+                tissue_to_sde.run(self._args())
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_missing_private_key_fails_before_any_work(self):
+        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"  # else .env refills it
+        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
+            os.environ.pop(tissue_to_sde.PRIVATE_KEY_ENV_VAR)
+            with self.assertRaisesRegex(ValueError, tissue_to_sde.PRIVATE_KEY_ENV_VAR):
+                tissue_to_sde.run(self._args())
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_missing_salt_fails_before_any_work(self):
+        both = {salts.NDRS_ENV_VAR: NDRS_SALT,
+                salts.TISSUE_BANK_ENV_VAR: TISSUE_BANK_SALT}
+        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"  # else .env refills it
+        for missing in both:
+            with self.subTest(missing=missing), mock.patch.dict(os.environ, both), \
+                    mock.patch.object(env, "DOTENV", no_dotenv):
+                del os.environ[missing]
+                args = self._args()
+                with self.assertRaisesRegex(ValueError, missing):
+                    tissue_to_sde.run(args)
+                self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_production_salts_reach_their_own_columns(self):
+        # The real run, with the configured salts: NDRS_PSEUDO_SALT ->
+        # pseudo_sri, TISSUE_BANK_PSEUDO_SALT -> pseudo_sample_id. (A swap is
+        # only detectable once the two salts differ.)
+        args = self._args()
+        # assertLogs keeps run()'s log lines (incl. any equal-salts warning)
+        # off the console.
+        with mock.patch.object(tissue_to_sde.manifest_bundle, "build_bundle",
+                               side_effect=RuntimeError("stop after stage 2")), \
+                self.assertLogs("tissue_to_sde", "INFO"):
+            with self.assertRaisesRegex(RuntimeError, "stop after stage 2"):
+                tissue_to_sde.run(args)
+        (out,) = self.out.glob("*/tissue_extract_RGT_*.csv")
+        with open(out, newline="", encoding="utf-8") as f:
+            row = list(csv.reader(f))[1]  # TS16-00228 / "TS16-00228 A"
+        self.assertEqual(
+            row[0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT))
+        self.assertEqual(
+            row[1],
+            pseudonymise.pseudonymise_sample_id("TS16-00228 A", TISSUE_BANK_SALT),
+        )
+
+
+class ShipEarlyValidation(unittest.TestCase):
+    """Delivery must refuse cleanly before opening any connection."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "out"
+        self.to_copy = self.out / "20261116T120000Z" / "TO_COPY"
+        patcher = mock.patch.object(ship_to_sde.env, "OUT_DIR", self.out)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _args(self):
+        return ship_to_sde.parse_args(["--sftp-host", "h", "--sftp-user", "u"])
+
+    def test_sftp_host_and_user_are_required(self):
+        with self.assertRaises(SystemExit):
+            ship_to_sde.parse_args([])
+
+    def test_nothing_prepared_fails_with_guidance(self):
+        with self.assertRaisesRegex(FileNotFoundError, "tissue_to_sde"):
+            ship_to_sde.run(self._args())
+
+    def test_empty_to_copy_fails(self):
+        self.to_copy.mkdir(parents=True)
+        with self.assertRaisesRegex(FileNotFoundError, "nothing to ship"):
+            ship_to_sde.run(self._args())
+
+    def test_bundle_without_manifest_fails(self):
+        self.to_copy.mkdir(parents=True)
+        (self.to_copy / "data.csv.gz").write_bytes(b"x")
+        with self.assertRaisesRegex(FileNotFoundError, "Manifest.csv"):
+            ship_to_sde.run(self._args())
+
+    def _manifest(self, *names):
+        lines = ["file_name,file_size,signed_hash"]
+        lines += ['"%s","1","sig"' % n for n in names]
+        (self.to_copy / "Manifest.csv").write_text("\n".join(lines) + "\n")
+
+    def test_file_not_in_manifest_refused(self):
+        # A file added to TO_COPY/ after preparation was never vetted or
+        # signed — ship must refuse rather than upload it.
+        self.to_copy.mkdir(parents=True)
+        (self.to_copy / "data.csv.gz").write_bytes(b"x")
+        (self.to_copy / "notes.txt").write_text("remember to ...\n")
+        self._manifest("data.csv.gz")
+        with self.assertRaisesRegex(RuntimeError, "notes.txt"):
+            ship_to_sde.run(self._args())
+
+    def test_manifest_entry_missing_from_folder_refused(self):
+        self.to_copy.mkdir(parents=True)
+        (self.to_copy / "data.csv.gz").write_bytes(b"x")
+        self._manifest("data.csv.gz", "gone.csv.gz")
+        with self.assertRaisesRegex(RuntimeError, "gone.csv.gz"):
+            ship_to_sde.run(self._args())
+
+    def test_missing_private_key_fails_before_connecting(self):
+        self.to_copy.mkdir(parents=True)
+        (self.to_copy / "data.csv.gz").write_bytes(b"x")
+        self._manifest("data.csv.gz")
+        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
+        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
+            os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
+            with self.assertRaisesRegex(ValueError, ship_to_sde.PRIVATE_KEY_ENV_VAR):
+                ship_to_sde.run(self._args())
+
+
+class LoadDotenv(unittest.TestCase):
+    def test_reads_pairs_skips_comments_and_env_wins(self):
+        dotenv = Path(tempfile.mkdtemp()) / ".env"
+        dotenv.write_text("# comment\n\nNRCTD_A=from_file\nNRCTD_B = spaced \n"
+                          "NRCTD_C=from_file\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"NRCTD_C": "from_env"}):
+            env.load_dotenv(dotenv)
+            self.assertEqual(os.environ["NRCTD_A"], "from_file")
+            self.assertEqual(os.environ["NRCTD_B"], "spaced")
+            self.assertEqual(os.environ["NRCTD_C"], "from_env")
+
+    def test_missing_file_is_fine(self):
+        env.load_dotenv(Path(tempfile.mkdtemp()) / "nope.env")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,12 @@
+[tools]
+node = "lts"
+python = "3.13"
+uv = "latest"
+
+[env]
+_.python.venv = { path = ".venv", create = true }
+
+[tasks.tests]
+description = "Run the test suite (needs both salts in .env)"
+env = { PYTHONPATH = "src" }
+run = "python -m unittest discover -s tests"
