@@ -145,6 +145,43 @@ class ShipEarlyValidation(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ship_to_sde.parse_args([])
 
+    def test_ships_the_newest_prepared_run_automatically(self):
+        # Several prepared runs exist; ship must pick the newest timestamped
+        # one on its own (no folder argument), verified via the error that
+        # names it: the newest bundle is deliberately broken, the older one
+        # is valid — ship must trip on the NEWEST, proving the selection.
+        old_run = self.out / "20261115T090000Z" / "TO_COPY"
+        old_run.mkdir(parents=True)
+        (old_run / "old.csv.gz").write_bytes(b"x")
+        (old_run / "Manifest.csv").write_text(
+            'file_name,file_size,signed_hash\n"old.csv.gz","1","sig"\n')
+        self.to_copy.mkdir(parents=True)  # 20261116T120000Z = newest
+        (self.to_copy / "new.csv.gz").write_bytes(b"x")
+        with self.assertRaisesRegex(FileNotFoundError,
+                                    "20261116T120000Z"):
+            ship_to_sde.run(self._args())  # newest lacks Manifest.csv
+
+    def test_multiple_runs_announce_which_is_shipped(self):
+        # With several prepared runs, the passed-over ones are named so the
+        # choice of the newest is never silent.
+        for stamp in ("20261115T090000Z", "20261116T120000Z"):
+            tc = self.out / stamp / "TO_COPY"
+            tc.mkdir(parents=True)
+            (tc / "data.csv.gz").write_bytes(b"x")
+        self._manifest("data.csv.gz")  # writes into the newest (self.to_copy)
+        (self.out / "20261115T090000Z" / "TO_COPY" / "Manifest.csv").write_text(
+            'file_name,file_size,signed_hash\n"data.csv.gz","1","sig"\n')
+        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
+        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV",
+                                                            no_dotenv):
+            os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
+            with self.assertLogs("ship_to_sde", "WARNING") as logs:
+                # Stops at the missing key — after the selection announcement.
+                with self.assertRaises(ValueError):
+                    ship_to_sde.run(self._args())
+        self.assertIn("20261115T090000Z", logs.output[0])  # passed over
+        self.assertIn("NEWEST (20261116T120000Z)", logs.output[0])
+
     def test_nothing_prepared_fails_with_guidance(self):
         with self.assertRaisesRegex(FileNotFoundError, "tissue_to_sde"):
             ship_to_sde.run(self._args())

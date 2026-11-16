@@ -36,12 +36,23 @@ def newest_bundle_dir():
     """The newest run's ``TO_COPY/`` under out/, or None.
 
     Run folders are UTC timestamps, so lexicographic order is time order.
+    When several prepared runs exist, the choice is announced with what is
+    being passed over, so shipping an unexpected newer run (e.g. a
+    colleague's on a shared machine) cannot happen silently.
     """
     if not env.OUT_DIR.is_dir():
         return None
     runs = sorted(d for d in env.OUT_DIR.iterdir()
                   if d.is_dir() and (d / "TO_COPY").is_dir())
-    return (runs[-1] / "TO_COPY") if runs else None
+    if not runs:
+        return None
+    if len(runs) > 1:
+        log.warning(
+            "%d prepared runs under %s; shipping the NEWEST (%s), not %s —"
+            " if you meant an earlier run, delete the newer folder(s) and"
+            " re-run", len(runs), env.OUT_DIR, runs[-1].name,
+            ", ".join(d.name for d in runs[:-1]))
+    return runs[-1] / "TO_COPY"
 
 
 # Where files land on the SDE's SFTP server: the provider's account opens
