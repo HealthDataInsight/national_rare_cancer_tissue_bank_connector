@@ -12,7 +12,7 @@ Rare Cancer Tissue Bank Discovery project, maintained by
 The connector is run by the **data provider** — the organisation that holds
 the samples — entirely within their own environment, in **two steps**:
 
-1. **Prepare** (`tissue_to_sde.py`): takes a tissue extract CSV, pseudonymises
+1. **Prepare** (`prepare_extract_for_sde.py`): takes a tissue extract CSV, pseudonymises
    the identifiers, signs the bundle, and leaves it in `out/<UTC timestamp>/TO_COPY/`
    for inspection.
 2. **Ship** (`ship_to_sde.py`): once the bundle looks right, uploads it to the
@@ -29,8 +29,8 @@ configuration lives in a single `.env` file, filled in once at onboarding.
 
 Design goal: run wherever Python 3 is available with minimal setup. Signing is
 **not** reimplemented — it invokes the EE-SDE-supplied manifest script
-(obtained at onboarding and dropped into `out/`, next to where the bundles
-appear), so there is one manifest implementation.
+(obtained at onboarding and saved into `bin/`), so there is one manifest
+implementation.
 
 ## Where this sits in the architecture
 
@@ -41,10 +41,11 @@ Tissue-bank extract  ─►  Universal connector     ─►  EE-SDE
                               ▼  DB (for future re-identification)
 ```
 
-This repository is the **Universal connector** (outbound: `tissue_to_sde.py`
-+ `ship_to_sde.py`), which maintains the lookup **DB** (`lookup.py`) that a
-future inbound re-identifier will read. It starts from a tissue-bank extract
-already in the generic 7-column format (header below); producing that extract
+This repository is the **Universal connector** (outbound:
+`prepare_extract_for_sde.py` + `ship_to_sde.py`), which maintains the lookup
+**DB** (`lookup.py`) that a future inbound re-identifier will read. It starts
+from a tissue-bank extract already in the generic 7-column format (header in
+[docs/pseudonymisation.md](docs/pseudonymisation.md)); producing that extract
 from a source system is outside this repository.
 
 ## What leaves the provider's site (and what never does)
@@ -66,10 +67,13 @@ from a source system is outside this repository.
   ssh-keygen** on PATH for the bash variant (`openssl` is tested with 4.1 and
   standard on Linux servers), or **powershell** for the PowerShell variant.
 - The **signing script** — the EE-SDE supplies its code at onboarding; it is
-  **not included in this repository**. Save it as `bin/create_manifest.sh`
-  (bash) or `bin/create_manifest.ps1` (PowerShell) — auto-detected there,
-  git-ignored by name (see [`bin/README.md`](bin/README.md)). Do not modify
-  it.
+  **not included in this repository**, and must not be modified (it is the
+  single manifest implementation the SDE validates submissions against).
+  Save it as `bin/create_manifest.sh` (bash) or `bin/create_manifest.ps1`
+  (PowerShell): the connector finds it there automatically and runs it, by
+  full path, inside each run's output folder — the mode the SDE's own
+  instructions describe for a script saved outside the data folder. Both
+  filenames are git-ignored, so the script cannot be committed by accident.
 - A **PEM-format RSA private key** (not OpenSSH format), set as
   `SDE_PRIVATE_KEY` in `.env`, and SDE SFTP credentials — both provisioned
   to the data provider out-of-band.
@@ -105,7 +109,7 @@ shipping only happens when you run step 2.
 
 ```bash
 # Step 1 — prepare: validate, pseudonymise, sign, bundle:
-python3 src/tissue_to_sde.py --input extract.csv
+python3 src/prepare_extract_for_sde.py --input extract.csv
 
 # Inspect what would be sent — each run gets its own timestamped folder
 # (the exact path is printed by step 1):
@@ -131,10 +135,10 @@ says whose it is and never overwrites an earlier one. The lookup DB lives in
 `db/sample_lookup.sqlite` unless `TISSUE_BANK_LOOKUP_DB` says otherwise (see
 below).
 
-The ship step verifies the server's **host key** against your known_hosts:
-add the line the SDE gave you at onboarding to `~/.ssh/known_hosts`. An
-unrecognised key aborts the upload — there is deliberately no way to skip
-this check. Files are uploaded straight into your designated landing zone —
+The ship step verifies the **server's identity key** (the SSH `host key`) —
+proof it is really the SDE's server — against your `known_hosts`: add the
+line the SDE gave you at onboarding to `~/.ssh/known_hosts`. An unrecognised
+key aborts the upload — there is deliberately no way to skip this check. Files are uploaded straight into your designated landing zone —
 the directory the SFTP account opens in (`--sftp-port` defaults to 22).
 
 ### Environment / secrets
@@ -155,10 +159,10 @@ connector logs a warning if the two salts are equal.
 
 ## Pipeline stages
 
-**Step 1 — prepare (`tissue_to_sde.py`):**
+**Step 1 — prepare (`prepare_extract_for_sde.py`):**
 
 1. Read + validate the extract CSV. Two levels of check (details in
-   [Pseudonymisation](#pseudonymisation) below):
+   [docs/pseudonymisation.md](docs/pseudonymisation.md)):
    - **File-level — failure aborts the run** before anything is produced: the
      file must be non-empty and its header must carry exactly the seven
      expected columns (any order; missing, unexpected or unnamed columns are
@@ -181,87 +185,16 @@ connector logs a warning if the two salts are equal.
 
 SFTP everything in `TO_COPY/` to the SDE — **`Manifest.csv` LAST** (the SDE
 validates on its arrival), key-pair auth, atomic (temp name then rename),
-host key verified (see [Usage](#usage)).
+server SSH key verified (see [Usage](#usage)).
 
 ## Pseudonymisation
 
-```text
-pseudo_sri       = sha256_hex("servicereportidentifier_" + sri + NDRS_PSEUDO_SALT)
-pseudo_sample_id = sha256_hex("sampleid_" + sample_id + TISSUE_BANK_PSEUDO_SALT)
-```
-
-- `pseudo_sri` is the **linkage key** — a Python implementation of the
-  `ndr_pseudonymise` recipe, which the NDRS extract also uses. Every extract
-  must derive it with the identical prefix, concatenation and salt, or linkage
-  at the SDE silently breaks. The SRI is hashed **as-is** (no trimming).
-- `pseudo_sample_id` is an **internal** per-sample key (our own format): it
-  pseudonymises the `sample_id` **alone** (no SRI mixed in), with the lab's own
-  salt so holders of the shared NDRS salt can't recompute it from known SRIs.
-  Once sample ids are written to the lookup table, the `sampleid_` prefix and
-  `TISSUE_BANK_PSEUDO_SALT` must stay stable.
-- **Validation gate:** a row is only shipped if `service_report_identifier`,
-  `provider_code` and `sample_id` are **all present**. A row missing any of them
-  is **skipped and tallied** (with a per-field breakdown in the summary), never
-  aborts the run.
-- **Header check:** values are read **by column name** (`csv.DictReader`), so
-  column order doesn't matter — but the input **must** have a header carrying
-  exactly the expected columns. A missing header, a missing column, or an
-  unexpected or unnamed extra column **aborts** the run (the names are the only
-  proof we're reading the right data, and a column we don't know is never passed
-  through). A UTF-8 BOM (Excel "CSV UTF-8") is tolerated on both the extract and
-  the applications file.
-- **Row-width check:** a data row with missing or extra cells has shifted —
-  trusting it could put a raw identifier in the wrong column — so it is
-  **skipped and tallied** (`malformed row width` in the summary), never shipped.
-
-Input columns (7, with header):
-
-```csv
-service_report_identifier,provider_code,sample_collection_year,sample_id,anatomical_site,ffpe_frozen,specimen_type
-```
-
-Output columns (7) — raw SRI and `sample_id` dropped, the rest pass through:
-
-```csv
-pseudo_sri,pseudo_sample_id,provider_code,sample_collection_year,anatomical_site,ffpe_frozen,specimen_type
-```
-
-### Sample lookup table (lab-side)
-
-When the SDE requests a sample from the catalogue it refers to it by its
-`pseudo_sample_id` — the raw `sample_id` never reaches the SDE. So during
-pseudonymisation the pipeline records, for every shipped row, the mapping
-
-```text
-pseudo_sample_id  ->  sample_id
-```
-
-into a lookup table the **originating lab** keeps, so they can resolve a
-catalogue pseudonym back to the real sample and pull it.
-
-- It holds the **plain** `sample_id`, so it is **lab-side only** — written
-  outside `out/` and **never** part of the shipped `TO_COPY`
-  bundle.
-- The real catalogue database and its connection details aren't available yet,
-  so the default (and only implemented) target is a portable **SQLite** file
-  (`db/sample_lookup.sqlite`, or wherever `TISSUE_BANK_LOOKUP_DB` points): a
-  real relational table, stdlib-only, no server or credentials. It must never
-  be inside `out/` (the run refuses).
-- The sink (`lookup.py`) is a small `add` / context-manager interface, so a
-  networked DB (Postgres, etc.) drops in later via `open_lookup_sink` without
-  touching the pipeline. Re-running **upserts** on `pseudo_sample_id`.
-- **The table only grows:** each run adds its batch — `date_added` records a
-  mapping's first sight, `last_seen_at` the latest batch that carried it.
-  Nothing is ever deactivated or deleted: the SDE may hold pseudonyms from any
-  earlier submission, and they must stay resolvable for as long as the lab
-  keeps the DB.
-- **Integrity tripwire:** if the same `pseudo_sample_id` is ever offered with a
-  *different* `sample_id`, the lookup refuses to silently overwrite (which would
-  mis-re-identify that sample) and the run aborts. Under the deterministic hash
-  this can only fire on a logic bug or SHA-256 collision — it's cheap defence
-  in depth (and future-proofs the DB if `pseudo_sample_id` ever becomes a
-  surrogate token).
-
+`service_report_identifier` and `sample_id` leave the site only as salted
+SHA-256 pseudonyms (`pseudo_sri` is the linkage key shared with the NDRS
+extract; `pseudo_sample_id` is derived with the lab's own salt). The full
+recipe, the validation rules, the input/output column contract and the
+lab-side sample lookup table are documented in
+[docs/pseudonymisation.md](docs/pseudonymisation.md).
 
 ## Tests
 
@@ -282,19 +215,21 @@ the CSV transform (header required + validated, blank-SRI skipped + tallied,
 quoted comma round-trips, raw identifiers absent), both CLIs' preconditions,
 and an optional end-to-end test that drives the real SDE-supplied script and
 verifies every signature against the public key with the SDE's PSS params
-(auto-skipped if the script has not been dropped into `out/` or its external
+(auto-skipped if the script has not been saved into `bin/` or its external
 tools are missing).
 
 ## Repository layout
 
 ```text
 db/                  default home of the lookup DB (sample_lookup.sqlite, git-ignored)
+docs/                pseudonymisation details and decision records
 fixtures/            small sample extract for the tests
-bin/                 the EE-SDE-supplied signing script goes here (see its README)
+bin/                 the EE-SDE-supplied signing script goes here (see Requirements)
 out/                 one timestamped folder per run, holding that run's CSV +
                      TO_COPY/ bundle (git-ignored; created at runtime)
 src/                 the connector (plain modules, run as scripts):
-  tissue_to_sde.py   step 1 — prepare: validate, pseudonymise, sign, bundle
+  prepare_extract_for_sde.py
+                     step 1 — prepare: validate, pseudonymise, sign, bundle
   ship_to_sde.py     step 2 — ship: SFTP the inspected bundle to the SDE
   pseudonymise.py    pure functions + streaming CSV transform
   env.py             loads .env (salts, key, passphrase, lookup DB location)

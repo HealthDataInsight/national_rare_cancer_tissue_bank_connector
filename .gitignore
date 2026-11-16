@@ -13,8 +13,8 @@ venv/
 /db/*
 !/db/.keep
 
-# The working folder: the SDE-supplied script plus each run's pseudonymised
-# bundle — never commit any of it (the folder is created at runtime)
+# Run outputs: each run's pseudonymised CSV + TO_COPY/ bundle — never
+# commit any of it (the folder is created at runtime)
 /out/
 
 # The EE-SDE-supplied signing script — never committed, wherever the data

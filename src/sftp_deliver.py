@@ -7,12 +7,12 @@ Rules the SDE imposes:
 - upload ``Manifest.csv`` LAST — the SDE validates in that order and ignores
   files not yet listed in the manifest.
 
-Host-key policy: unknown host keys are REJECTED (the server must be in the
-system known_hosts — the SDE provides its host key at onboarding; add it to
-``~/.ssh/known_hosts``) — this is patient-derived data, so a man-in-the-middle
-endpoint must never be trusted silently.
+Server-identity policy: an unknown server identity key (the SSH "host key")
+is REJECTED (the server must be in the system known_hosts — the SDE provides
+its key at onboarding; add it to ``~/.ssh/known_hosts``) — this is
+patient-derived data, so an impostor endpoint must never be trusted silently.
 
-``paramiko`` is imported lazily so preparation (``tissue_to_sde.py``) and the
+``paramiko`` is imported lazily so preparation (``prepare_extract_for_sde.py``) and the
 tests run without it installed.
 """
 import posixpath
@@ -38,7 +38,7 @@ def deliver(to_copy_dir, host, username, private_key, remote_dir,
     key-pair auth with ``private_key`` (PEM, same key as signing). Each file is
     uploaded to ``<name><temp_suffix>`` then renamed to ``<name>``.
 
-    The server's host key must match the system known_hosts; an unrecognised
+    The server's identity key must match the system known_hosts; an unrecognised
     key aborts the upload.
     """
     try:
@@ -55,7 +55,7 @@ def deliver(to_copy_dir, host, username, private_key, remote_dir,
 
     client = paramiko.SSHClient()
     client.load_system_host_keys()
-    # Fail hard on an unrecognised host key rather than trust an impostor.
+    # Fail hard on an unrecognised server identity key: never trust an impostor.
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     client.connect(
         hostname=host, port=port, username=username,

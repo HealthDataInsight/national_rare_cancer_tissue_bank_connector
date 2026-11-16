@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Deliver a prepared bundle to the EE-SDE by SFTP (step 2 of 2).
 
-Run ``tissue_to_sde.py`` first: it leaves the signed bundle in its run
+Run ``prepare_extract_for_sde.py`` first: it leaves the signed bundle in its run
 folder, ``out/<UTC stamp>/TO_COPY/``. Inspect it, and when satisfied run
 this to upload it — the NEWEST prepared run is shipped. Nothing is prepared
 or modified here; this step only delivers.
 
 Upload rules the SDE imposes: key-pair auth, atomic upload (temp name then
 rename), and ``Manifest.csv`` LAST — the SDE validates on its arrival. The
-server's host key must already be in your known_hosts (add the line the SDE
-gave you at onboarding to ``~/.ssh/known_hosts``); an unrecognised key aborts
-the upload.
+server's identity key (the SSH "host key") must already be in your
+known_hosts — add the line the SDE gave you at onboarding to
+``~/.ssh/known_hosts``; an unrecognised key aborts the upload.
 
 Secrets come from the environment or the .env file (see .env.example):
   SDE_PRIVATE_KEY     PEM private key, same one used for signing (required)
@@ -65,7 +65,7 @@ log = logging.getLogger("ship_to_sde")
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Upload the prepared out/TO_COPY bundle to the"
-                    " EE-SDE (step 2 of 2; run tissue_to_sde.py first).",
+                    " EE-SDE (step 2 of 2; run prepare_extract_for_sde.py first).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--sftp-host", required=True, help="SDE SFTP host.")
@@ -81,19 +81,19 @@ def run(args):
     if to_copy is None:
         raise FileNotFoundError(
             "nothing to ship: no prepared run under %s — run"
-            " 'python src/tissue_to_sde.py --input <extract.csv>' first"
+            " 'python src/prepare_extract_for_sde.py --input <extract.csv>' first"
             % env.OUT_DIR)
     if not any(to_copy.iterdir()):
         raise FileNotFoundError(
             "nothing to ship: the newest prepared run (%s) has an empty"
             " TO_COPY — its preparation did not finish; delete that folder"
             " (an earlier run, if any, then becomes the newest) or re-run"
-            " tissue_to_sde.py" % to_copy.parent.name)
+            " prepare_extract_for_sde.py" % to_copy.parent.name)
     manifest = to_copy / "Manifest.csv"
     if not manifest.is_file():
         raise FileNotFoundError(
             "no Manifest.csv in %s — the bundle is incomplete; re-run"
-            " tissue_to_sde.py" % to_copy)
+            " prepare_extract_for_sde.py" % to_copy)
     # Only ship what the signed manifest covers: the SDE ignores (then
     # deletes) unlisted files, and a file added to TO_COPY/ after preparation
     # was never vetted. Exact two-way match or nothing goes.
@@ -105,7 +105,7 @@ def run(args):
         absent = sorted(set(listed) - set(files))
         raise RuntimeError(
             "bundle does not match its signed Manifest.csv (not in manifest:"
-            " %s; listed but missing: %s) — re-run tissue_to_sde.py instead"
+            " %s; listed but missing: %s) — re-run prepare_extract_for_sde.py instead"
             " of changing %s by hand"
             % (", ".join(unlisted) or "(none)",
                ", ".join(absent) or "(none)", to_copy))

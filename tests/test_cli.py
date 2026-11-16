@@ -8,10 +8,10 @@ from unittest import mock
 
 import env
 import lookup
+import prepare_extract_for_sde
 import pseudonymise
 import salts
 import ship_to_sde
-import tissue_to_sde
 
 NDRS_SALT, TISSUE_BANK_SALT = salts.load()
 
@@ -31,16 +31,16 @@ class PrepareEarlyValidation(unittest.TestCase):
         key = Path(tmp.name) / "key.pem"
         key.write_text("not a real key; only existence is checked early\n")
         db = Path(tmp.name) / "db" / "sample_lookup.sqlite"
-        for patcher in (mock.patch.object(tissue_to_sde, "OUT_DIR", self.out),
+        for patcher in (mock.patch.object(prepare_extract_for_sde, "OUT_DIR", self.out),
                         mock.patch.object(env, "BIN_DIR", self.bin),
                         mock.patch.dict(os.environ, {
                             lookup.DB_ENV_VAR: str(db),
-                            tissue_to_sde.PRIVATE_KEY_ENV_VAR: str(key)})):
+                            prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: str(key)})):
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def _args(self, *extra):
-        return tissue_to_sde.parse_args(
+        return prepare_extract_for_sde.parse_args(
             ["--input", str(FIXTURES / "sample_extract.csv"), *extra])
 
     def test_cli_surface_is_input_only(self):
@@ -54,18 +54,19 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_default_output_name_is_provider_plus_utc_timestamp(self):
         from datetime import datetime, timezone
         fixed = datetime(2026, 11, 6, 12, 0, 0, tzinfo=timezone.utc)
-        self.assertEqual(tissue_to_sde.default_output_name("RGT", fixed),
+        self.assertEqual(prepare_extract_for_sde.default_output_name("RGT", fixed),
                          "tissue_extract_RGT_20261106T120000Z.csv")
         # The live default matches the pattern (sortable, no colons).
-        self.assertRegex(tissue_to_sde.default_output_name("RGT"),
+        self.assertRegex(prepare_extract_for_sde.default_output_name("RGT"),
                          r"^tissue_extract_RGT_\d{8}T\d{6}Z\.csv$")
         # A non-alphanumeric provider must not reach a filename.
         with self.assertRaises(ValueError):
-            tissue_to_sde.default_output_name("R GT/..")
+            prepare_extract_for_sde.default_output_name("R GT/..")
 
     def test_peek_provider_reads_from_data(self):
         self.assertEqual(
-            tissue_to_sde.peek_provider(FIXTURES / "sample_extract.csv"), "RGT")
+            prepare_extract_for_sde.peek_provider(
+                FIXTURES / "sample_extract.csv"), "RGT")
 
     def test_missing_script_fails_before_any_work(self):
         # No script in bin/: the run must stop with guidance BEFORE the
@@ -73,24 +74,24 @@ class PrepareEarlyValidation(unittest.TestCase):
         (self.bin / "create_manifest.sh").unlink()
         with self.assertRaisesRegex(FileNotFoundError,
                                     "add your manifest script"):
-            tissue_to_sde.run(self._args())
+            prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_missing_key_file_fails_before_any_work(self):
         with mock.patch.dict(os.environ,
-                             {tissue_to_sde.PRIVATE_KEY_ENV_VAR: "nope.pem"}):
+                             {prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: "nope.pem"}):
             with self.assertRaisesRegex(FileNotFoundError,
                                         "Private key not found"):
-                tissue_to_sde.run(self._args())
+                prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_each_run_gets_its_own_timestamped_folder(self):
         # Two runs must not share a folder: outputs land in out/<UTC stamp>/.
-        with mock.patch.object(tissue_to_sde.manifest_bundle, "build_bundle",
+        with mock.patch.object(prepare_extract_for_sde.manifest_bundle, "build_bundle",
                                side_effect=RuntimeError("stop")), \
-                self.assertLogs("tissue_to_sde", "INFO"):
+                self.assertLogs("prepare_extract_for_sde", "INFO"):
             with self.assertRaisesRegex(RuntimeError, "stop"):
-                tissue_to_sde.run(self._args())
+                prepare_extract_for_sde.run(self._args())
         (run_dir,) = [d for d in self.out.iterdir() if d.is_dir()]
         self.assertRegex(run_dir.name, r"^\d{8}T\d{6}Z$")
         (csv_file,) = run_dir.glob("tissue_extract_RGT_*.csv")
@@ -101,15 +102,16 @@ class PrepareEarlyValidation(unittest.TestCase):
         inside = self.out / "sample_lookup.sqlite"
         with mock.patch.dict(os.environ, {lookup.DB_ENV_VAR: str(inside)}):
             with self.assertRaisesRegex(ValueError, lookup.DB_ENV_VAR):
-                tissue_to_sde.run(self._args())
+                prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_missing_private_key_fails_before_any_work(self):
         no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"  # else .env refills it
         with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
-            os.environ.pop(tissue_to_sde.PRIVATE_KEY_ENV_VAR)
-            with self.assertRaisesRegex(ValueError, tissue_to_sde.PRIVATE_KEY_ENV_VAR):
-                tissue_to_sde.run(self._args())
+            os.environ.pop(prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR)
+            with self.assertRaisesRegex(
+                    ValueError, prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR):
+                prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_missing_salt_fails_before_any_work(self):
@@ -122,7 +124,7 @@ class PrepareEarlyValidation(unittest.TestCase):
                 del os.environ[missing]
                 args = self._args()
                 with self.assertRaisesRegex(ValueError, missing):
-                    tissue_to_sde.run(args)
+                    prepare_extract_for_sde.run(args)
                 self.assertEqual(list(self.out.iterdir()), [])
 
     def test_production_salts_reach_their_own_columns(self):
@@ -132,11 +134,11 @@ class PrepareEarlyValidation(unittest.TestCase):
         args = self._args()
         # assertLogs keeps run()'s log lines (incl. any equal-salts warning)
         # off the console.
-        with mock.patch.object(tissue_to_sde.manifest_bundle, "build_bundle",
+        with mock.patch.object(prepare_extract_for_sde.manifest_bundle, "build_bundle",
                                side_effect=RuntimeError("stop after stage 2")), \
-                self.assertLogs("tissue_to_sde", "INFO"):
+                self.assertLogs("prepare_extract_for_sde", "INFO"):
             with self.assertRaisesRegex(RuntimeError, "stop after stage 2"):
-                tissue_to_sde.run(args)
+                prepare_extract_for_sde.run(args)
         (out,) = self.out.glob("*/tissue_extract_RGT_*.csv")
         with open(out, newline="", encoding="utf-8") as f:
             row = list(csv.reader(f))[1]  # TS16-00228 / "TS16-00228 A"
@@ -205,7 +207,7 @@ class ShipEarlyValidation(unittest.TestCase):
         self.assertIn("NEWEST (20261116T120000Z)", logs.output[0])
 
     def test_nothing_prepared_fails_with_guidance(self):
-        with self.assertRaisesRegex(FileNotFoundError, "tissue_to_sde"):
+        with self.assertRaisesRegex(FileNotFoundError, "prepare_extract_for_sde"):
             ship_to_sde.run(self._args())
 
     def test_empty_to_copy_fails(self):

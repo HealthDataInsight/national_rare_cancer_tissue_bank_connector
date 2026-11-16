@@ -30,7 +30,7 @@ Secrets come from the environment, or from a .env file at the repo root (see
   TISSUE_BANK_LOOKUP_DB    lookup DB location (default: db/sample_lookup.sqlite)
 
 Example:
-  python src/tissue_to_sde.py --input extract.csv
+  python src/prepare_extract_for_sde.py --input extract.csv
 """
 import argparse
 import logging
@@ -49,7 +49,7 @@ PASSPHRASE_ENV_VAR = env.PASSPHRASE_ENV_VAR
 # Each run's outbound files (the pseudonymised CSV + TO_COPY/) go into a
 # fresh timestamped folder under here. Git-ignored, created at runtime.
 OUT_DIR = env.OUT_DIR
-log = logging.getLogger("tissue_to_sde")
+log = logging.getLogger("prepare_extract_for_sde")
 
 
 def parse_args(argv=None):

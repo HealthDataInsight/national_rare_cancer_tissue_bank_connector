@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Portable tissue connector as a two-step flow: prepare
-  (`tissue_to_sde.py`: validate, pseudonymise, sign, bundle for inspection)
-  and ship (`ship_to_sde.py`: SFTP the inspected bundle), with an
+  (`prepare_extract_for_sde.py`: validate, pseudonymise, sign, bundle for
+  inspection) and ship (`ship_to_sde.py`: SFTP the inspected bundle), with an
   accumulate-only lab-side sample lookup (ready for a future inbound
   re-identifier) and the test suite. Minimal CLIs: per-provider configuration lives in
   `.env`; the EE-SDE-supplied signing script (obtained at onboarding, never
-  committed) is dropped into `out/` and auto-detected
+  committed) is saved into `bin/` and auto-detected
 - Python packaging (`pyproject.toml`, `uv.lock`, `mise.toml`) and a CI
   workflow running the connector test suite on Python 3.9 and 3.13
 - README describing the project
