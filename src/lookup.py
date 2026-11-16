@@ -160,9 +160,9 @@ class SqliteLookupSink:
 class SqliteLookupReader:
     """Reads the lookup table in reverse: ``pseudo_sample_id`` -> plain sample.
 
-    Used by the re-identifier to resolve a pseudonym from an SDE sample-
-    applications file back to the originating lab's real ``sample_id``. Use as a
-    context manager.
+    For the future inbound re-identifier: resolves a pseudonym from an SDE
+    sample-applications file back to the originating lab's real ``sample_id``.
+    Use as a context manager.
     """
 
     def __init__(self, db_path, table=DEFAULT_TABLE):

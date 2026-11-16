@@ -18,9 +18,10 @@ the samples — entirely within their own environment, in **two steps**:
 2. **Ship** (`ship_to_sde.py`): once the bundle looks right, uploads it to the
    East-of-England SDE by SFTP.
 
-A mirror re-identifier resolves the SDE's pseudonymised sample requests back
-to the provider's real sample ids. Identifiable data never leaves the
-provider's site.
+Identifiable data never leaves the provider's site. (A mirror re-identifier,
+resolving the SDE's pseudonymised sample requests back to real sample ids, is
+planned for a later release; the lookup table it will need is already built
+by every run.)
 
 This repository contains **only** the connector — everything needed to run
 it, and nothing else. There is one way to run each step; the per-provider
@@ -37,16 +38,14 @@ appear), so there is one manifest implementation.
 Tissue-bank extract  ─►  Universal connector     ─►  EE-SDE
 (generic 7-column CSV)   (lookup, pseudo if          Manifest
                           new, store)                 script
-                              ▲  ▼  DB
-Identifiable sample  ◄─  Universal   ◄─  Downloaded pseudo-sample
-applications file        re-identifier    applications file
+                              ▼  DB (for future re-identification)
 ```
 
-This repository is the **Universal connector** (outbound: `tissue_to_sde.py`)
-and the **Universal re-identifier** (inbound: `reidentify.py`), sharing one
-**DB** (`lookup.py`). It starts from a tissue-bank extract already in the
-generic 7-column format (header below); producing that extract from a source
-system is outside this repository.
+This repository is the **Universal connector** (outbound: `tissue_to_sde.py`
++ `ship_to_sde.py`), which maintains the lookup **DB** (`lookup.py`) that a
+future inbound re-identifier will read. It starts from a tissue-bank extract
+already in the generic 7-column format (header below); producing that extract
+from a source system is outside this repository.
 
 ## What leaves the provider's site (and what never does)
 
@@ -62,7 +61,7 @@ system is outside this repository.
 
 - **Python 3.9+** — the connector is almost entirely standard library.
 - **`paramiko`** (the one third-party package) — only for the shipping step;
-  preparation, re-identification and the tests run on pure stdlib.
+  preparation and the tests run on pure stdlib.
 - Tools for the SDE-supplied signing script: **bash, openssl (≥ 1.1.1), gzip,
   ssh-keygen** on PATH for the bash variant (`openssl` is tested with 4.1 and
   standard on Linux servers), or **powershell** for the PowerShell variant.
@@ -118,9 +117,6 @@ python3 src/ship_to_sde.py \
   --sftp-host <host provided by the SDE> \
   --sftp-user <user provided by the SDE>
 
-# When the SDE sends a pseudonymised sample applications file,
-# resolve it back to real sample ids:
-python3 src/reidentify.py --input applications.csv --output identifiable.csv
 ```
 
 Wherever you run the command from, each run writes into its own fresh
@@ -266,37 +262,6 @@ catalogue pseudonym back to the real sample and pull it.
   in depth (and future-proofs the DB if `pseudo_sample_id` ever becomes a
   surrogate token).
 
-## Re-identification (inbound)
-
-The mirror of the outbound pipeline. When researchers request samples from the
-SDE catalogue, the lab receives a **pseudo-sample applications file** that names
-each wanted sample only by its `pseudo_sample_id`. `reidentify.py` looks each one
-up in the same lookup DB and writes an **identifiable sample applications file**
-that adds the real `sample_id` so the lab can pull it. (The lookup is local
-to the lab that owns the samples, so no provider column is needed.)
-
-```bash
-python3 src/reidentify.py --input applications.csv --output identifiable.csv
-```
-
-- The output holds plain sample ids, so writing it inside `out/` is refused
-  (files there are shipped to the SDE).
-- All input columns pass through unchanged; `sample_id` and a `match` flag
-  (`matched` / `unmatched`) are appended. If the input **already** has a
-  column with one of those names the run aborts — overwriting it would mix
-  the file's values with ours indistinguishably.
-- Unmatched pseudonyms are **kept and flagged** (never silently dropped) and
-  tallied in the summary — e.g. a pseudonym whose sample never entered the
-  lookup (such as a row skipped on the outbound side).
-- The pseudonym column is found by name (ignoring case and surrounding spaces), and
-  pseudonym **values** are lowercased before lookup, so hex uppercased in
-  transit still resolves.
-
-### Downstream linkage note (not this script's job)
-
-The SDE links tissue ↔ NDRS on `pseudo_sri` **+ the first 3 chars of provider
-code**. NDRS carries `RGT01`/`RGT`; the tissue extract reports a flat `RGT`.
-This script emits provider **as-is** — it does not mangle it.
 
 ## Tests
 
@@ -331,7 +296,6 @@ out/                 one timestamped folder per run, holding that run's CSV +
 src/                 the connector (plain modules, run as scripts):
   tissue_to_sde.py   step 1 — prepare: validate, pseudonymise, sign, bundle
   ship_to_sde.py     step 2 — ship: SFTP the inspected bundle to the SDE
-  reidentify.py      inbound CLI — re-identifier (pseudo -> sample)
   pseudonymise.py    pure functions + streaming CSV transform
   env.py             loads .env (salts, key, passphrase, lookup DB location)
   salts.py           the two pseudonymisation salts, read from .env
