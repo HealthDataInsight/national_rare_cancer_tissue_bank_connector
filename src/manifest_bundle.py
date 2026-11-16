@@ -38,16 +38,40 @@ REQUIRED_TOOLS_POWERSHELL = ("powershell",)
 SCRIPT_TIMEOUT_SECONDS = 3600
 
 
-def find_script(script_dir=env.BIN_DIR):
+def find_script(script_dir=None):
     """Return the SDE-supplied script found in ``script_dir``, or None.
 
-    Pure query: checks the candidate names in order in ``bin/`` and returns
-    the first present. Writes nothing.
+    Pure query: checks the candidate names in order (default: ``bin/``) and
+    returns the first present. Writes nothing.
     """
-    script_dir = Path(script_dir)
+    script_dir = Path(script_dir if script_dir is not None else env.BIN_DIR)
     return next(
         (script_dir / c for c in CANDIDATES if (script_dir / c).is_file()), None
     )
+
+
+def require_script():
+    """The SDE-supplied script from ``bin/``; clear guidance when absent."""
+    script = find_script()
+    if script is None:
+        raise FileNotFoundError(
+            "No manifest script in %s: please add your manifest script"
+            " file (%s). The EE-SDE supplies it at onboarding; it is not"
+            " part of this repository."
+            % (env.BIN_DIR, " or ".join(CANDIDATES)))
+    return script
+
+
+def read_manifest_names(manifest_path):
+    """The ``file_name`` column of a ``Manifest.csv``; clear error if malformed."""
+    with open(manifest_path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames is None or "file_name" not in reader.fieldnames:
+            raise ValueError(
+                "%s is not a valid SDE manifest: no file_name column"
+                " (header: %s)" % (manifest_path,
+                                   ", ".join(reader.fieldnames or [])))
+        return [r["file_name"] for r in reader]
 
 
 def _command_for(script_path):
@@ -97,13 +121,7 @@ def build_bundle(dataset_dir, private_key, passphrase="", script_path=None,
     """
     dataset_dir = Path(dataset_dir)
     if script_path is None:
-        script_path = find_script()
-        if script_path is None:
-            raise FileNotFoundError(
-                "No manifest script in %s: please add your manifest script"
-                " file (%s). The EE-SDE supplies it at onboarding; it is not"
-                " part of this repository."
-                % (env.BIN_DIR, " or ".join(CANDIDATES)))
+        script_path = require_script()
     # Both the script and the key are handed to a process whose cwd is
     # dataset_dir, so resolve them to absolute paths first.
     script_path = Path(script_path).expanduser().resolve()
@@ -126,72 +144,83 @@ def build_bundle(dataset_dir, private_key, passphrase="", script_path=None,
         raise FileNotFoundError("Private key not found: %s" % key)
 
     to_copy = dataset_dir / "TO_COPY"
-    if to_copy.exists() and any(to_copy.iterdir()):
-        raise RuntimeError(
-            "%s already exists and is non-empty; refusing to run so the script's "
-            "overwrite prompt can't block. Remove it first." % to_copy
-        )
-
-    # Script contract: key path via the PRIVATE_KEY env var, passphrase as
-    # one line on stdin, bundle written to TO_COPY/ (tested against the bash
-    # script; the PowerShell variant is assumed to match). The timeout stops
-    # a script that prompts on the console from hanging the run forever with
-    # its output captured.
-    proc = subprocess.run(
-        _command_for(script_path),
-        cwd=str(dataset_dir),
-        env={**_base_env(), "PRIVATE_KEY": str(key)},
-        input=(passphrase or "") + "\n",
-        text=True,
-        capture_output=True,
-        timeout=SCRIPT_TIMEOUT_SECONDS,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            "%s failed (exit %d)\nstdout:\n%s\nstderr:\n%s"
-            % (script_path.name, proc.returncode, proc.stdout, proc.stderr)
-        )
-
-    manifest = to_copy / "Manifest.csv"
-    if not manifest.is_file():
-        raise RuntimeError(
-            "%s finished but %s is missing\nstdout:\n%s"
-            % (script_path.name, manifest, proc.stdout)
-        )
-    # Verify the signed manifest against what should have been bundled.
-    with open(manifest, newline="", encoding="utf-8") as f:
-        listed = [r["file_name"] for r in csv.DictReader(f)]
-    if expected_files is not None:
-        expected = list(expected_files)
-        # Strict: exactly the expected files, nothing else. The script sweeps
-        # up every file in its folder (bar its own name and Manifest.csv), so
-        # a stray file would otherwise be signed and shipped.
-        unbundled = [n for n in expected
-                     if not any(_accounted_for(e, n) for e in listed)]
-        strays = [entry for entry in listed
-                  if not any(_accounted_for(entry, n) for n in expected)]
-        if unbundled or strays or not listed:
-            # Remove the bad bundle so it cannot be shipped by mistake.
-            shutil.rmtree(to_copy, ignore_errors=True)
+    if to_copy.exists():
+        if any(to_copy.iterdir()):
             raise RuntimeError(
-                "bundle rejected (TO_COPY removed): Manifest.csv must list"
-                " exactly %s; missing: %s; unexpected: %s — %s must contain"
-                " only the manifest script and the file(s) to send"
-                % (", ".join(expected), ", ".join(unbundled) or "(none)",
-                   ", ".join(strays) or "(none)", dataset_dir))
-    else:
-        # The script exits 0 even if its name-based find excluded a dataset
-        # file (e.g. one named like the manifest or the script itself) —
-        # verify every dataset file is actually represented in the manifest
-        # before calling the bundle good.
-        dataset_files = [p.name for p in dataset_dir.iterdir() if p.is_file()]
-        unbundled = [n for n in dataset_files
-                     if not any(_accounted_for(e, n) for e in listed)]
-        if not listed or unbundled:
+                "%s already exists and is non-empty; refusing to run so the "
+                "script's overwrite prompt can't block. Remove it first."
+                % to_copy)
+        # Even an EMPTY leftover trips the script's "continue? (y/N)" prompt,
+        # which would then consume the passphrase line from stdin.
+        to_copy.rmdir()
+
+    # From here on a failure can leave a PARTIAL TO_COPY behind — which the
+    # ship step would select as the newest prepared run — so any error after
+    # the script starts removes TO_COPY before propagating.
+    try:
+        # Script contract: key path via the PRIVATE_KEY env var, passphrase
+        # as one line on stdin, bundle written to TO_COPY/ (tested against
+        # the bash script; the PowerShell variant is assumed to match). The
+        # timeout stops a script that prompts on the console from hanging
+        # the run forever with its output captured.
+        proc = subprocess.run(
+            _command_for(script_path),
+            cwd=str(dataset_dir),
+            env={**_base_env(), "PRIVATE_KEY": str(key)},
+            input=(passphrase or "") + "\n",
+            text=True,
+            capture_output=True,
+            timeout=SCRIPT_TIMEOUT_SECONDS,
+        )
+        if proc.returncode != 0:
             raise RuntimeError(
-                "bundle incomplete: Manifest.csv lists %d file(s); dataset"
-                " file(s) not represented: %s"
-                % (len(listed), ", ".join(unbundled) or "(none)"))
+                "%s failed (exit %d)\nstdout:\n%s\nstderr:\n%s"
+                % (script_path.name, proc.returncode, proc.stdout, proc.stderr)
+            )
+
+        manifest = to_copy / "Manifest.csv"
+        if not manifest.is_file():
+            raise RuntimeError(
+                "%s finished but %s is missing\nstdout:\n%s"
+                % (script_path.name, manifest, proc.stdout)
+            )
+        # Verify the signed manifest against what should have been bundled.
+        listed = read_manifest_names(manifest)
+        if expected_files is not None:
+            expected = list(expected_files)
+            # Strict: exactly the expected files, nothing else. The script
+            # sweeps up every file in its folder (bar its own name and
+            # Manifest.csv), so a stray file would otherwise be signed and
+            # shipped.
+            unbundled = [n for n in expected
+                         if not any(_accounted_for(e, n) for e in listed)]
+            strays = [entry for entry in listed
+                      if not any(_accounted_for(entry, n) for n in expected)]
+            if unbundled or strays or not listed:
+                raise RuntimeError(
+                    "bundle rejected (TO_COPY removed): Manifest.csv must"
+                    " list exactly %s; missing: %s; unexpected: %s — %s must"
+                    " contain only the file(s) to send"
+                    % (", ".join(expected), ", ".join(unbundled) or "(none)",
+                       ", ".join(strays) or "(none)", dataset_dir))
+        else:
+            # The script exits 0 even if its name-based find excluded a
+            # dataset file (e.g. one named like the manifest or the script
+            # itself) — verify every dataset file is actually represented in
+            # the manifest before calling the bundle good.
+            dataset_files = [q.name for q in dataset_dir.iterdir()
+                             if q.is_file()]
+            unbundled = [n for n in dataset_files
+                         if not any(_accounted_for(e, n) for e in listed)]
+            if not listed or unbundled:
+                raise RuntimeError(
+                    "bundle incomplete: Manifest.csv lists %d file(s);"
+                    " dataset file(s) not represented: %s"
+                    % (len(listed), ", ".join(unbundled) or "(none)"))
+    except BaseException:
+        # Never leave a partial/unverified bundle for ship_to_sde to find.
+        shutil.rmtree(to_copy, ignore_errors=True)
+        raise
     return to_copy
 
 

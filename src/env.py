@@ -42,11 +42,22 @@ def key_passphrase():
     return os.environ.get(PASSPHRASE_ENV_VAR, "")
 
 
+_LOADED = False
+
+
 def load_dotenv(path=None):
     """Copy KEY=VALUE lines from .env into os.environ; real env vars win.
 
     A missing file is fine (everything may already be in the environment).
+    The default .env is read once per process (values can't change mid-run
+    anyway, since existing environment entries always win); an explicit
+    ``path`` is always read, for the tests.
     """
+    global _LOADED
+    if path is None:
+        if _LOADED:
+            return
+        _LOADED = True
     # ponytail: no quoting/escapes/`export` support; use python-dotenv if .env
     # ever needs more than plain KEY=VALUE lines.
     try:

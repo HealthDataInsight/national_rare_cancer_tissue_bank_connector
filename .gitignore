@@ -8,8 +8,10 @@ __pycache__/
 .venv/
 venv/
 
-# Lab-side lookup DB (plain sample ids) — never commit
-/db/*.sqlite
+# Lab-side lookup DB (plain sample ids) — never commit anything in here:
+# SQLite also leaves -journal/-wal/-shm sidecars holding the same data
+/db/*
+!/db/.keep
 
 # The working folder: the SDE-supplied script plus each run's pseudonymised
 # bundle — never commit any of it (the folder is created at runtime)

@@ -128,6 +128,17 @@ def run(args):
                     "pseudo_sample_ids", salts.TISSUE_BANK_ENV_VAR,
                     salts.NDRS_ENV_VAR)
 
+    # The signing stage's prerequisites are cheap — check them now, before
+    # the transform runs and before any lookup rows are committed, so a
+    # missing script/tool/key can't waste the expensive work.
+    script = manifest_bundle.require_script()
+    missing = manifest_bundle.missing_tools(script)
+    if missing:
+        raise RuntimeError("the manifest script needs these tools on PATH: "
+                           + ", ".join(missing))
+    if not private_key.is_file():
+        raise FileNotFoundError("Private key not found: %s" % private_key)
+
     # Stage 2: write the pseudonymised CSV into this run's own fresh
     # timestamped folder — nothing else can be in it, so the bundle is clean
     # by construction. Earlier runs' folders are left untouched as history.
@@ -149,11 +160,7 @@ def run(args):
 
     # Stage 3: the SDE-supplied manifest/signing step.
     passphrase = env.key_passphrase()
-    # Resolve the script once (find_script is a pure query); build_bundle
-    # raises the guidance error itself when nothing is found.
-    script = manifest_bundle.find_script()
-    log.info("Building signed manifest bundle via %s",
-             script or "(no manifest script found)")
+    log.info("Building signed manifest bundle via %s", script)
     to_copy = manifest_bundle.build_bundle(
         run_dir, private_key, passphrase=passphrase,
         script_path=script, expected_files=[output_name])

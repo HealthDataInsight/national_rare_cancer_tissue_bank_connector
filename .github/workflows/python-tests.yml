@@ -30,7 +30,7 @@ jobs:
       # Pure stdlib — paramiko is only needed to ship, not to test. The
       # signing end-to-end tests SKIP here: they need the EE-SDE-supplied
       # manifest script, which is deliberately not in the repository. Run
-      # them locally with the script placed in manifest/.
+      # them locally with the script placed in bin/.
       # The tests hash with the production salts (and nothing else), from
       # repository secrets; without them the suite fails rather than skips.
       - name: Run test suite

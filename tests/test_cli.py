@@ -20,17 +20,22 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 class PrepareEarlyValidation(unittest.TestCase):
     def setUp(self):
-        # Point out/ and the lookup DB at throwaway locations for each test.
+        # Point out/, bin/, the key and the lookup DB at throwaway locations.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name) / "out"
         self.out.mkdir()
+        self.bin = Path(tmp.name) / "bin"
+        self.bin.mkdir()
+        (self.bin / "create_manifest.sh").write_text("#!/bin/bash\n")
+        key = Path(tmp.name) / "key.pem"
+        key.write_text("not a real key; only existence is checked early\n")
         db = Path(tmp.name) / "db" / "sample_lookup.sqlite"
         for patcher in (mock.patch.object(tissue_to_sde, "OUT_DIR", self.out),
+                        mock.patch.object(env, "BIN_DIR", self.bin),
                         mock.patch.dict(os.environ, {
                             lookup.DB_ENV_VAR: str(db),
-                            # Only read by signing, which these tests never reach.
-                            tissue_to_sde.PRIVATE_KEY_ENV_VAR: "unused.pem"})):
+                            tissue_to_sde.PRIVATE_KEY_ENV_VAR: str(key)})):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -61,6 +66,23 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_peek_provider_reads_from_data(self):
         self.assertEqual(
             tissue_to_sde.peek_provider(FIXTURES / "sample_extract.csv"), "RGT")
+
+    def test_missing_script_fails_before_any_work(self):
+        # No script in bin/: the run must stop with guidance BEFORE the
+        # transform runs or any lookup row is written — nothing in out/.
+        (self.bin / "create_manifest.sh").unlink()
+        with self.assertRaisesRegex(FileNotFoundError,
+                                    "add your manifest script"):
+            tissue_to_sde.run(self._args())
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_missing_key_file_fails_before_any_work(self):
+        with mock.patch.dict(os.environ,
+                             {tissue_to_sde.PRIVATE_KEY_ENV_VAR: "nope.pem"}):
+            with self.assertRaisesRegex(FileNotFoundError,
+                                        "Private key not found"):
+                tissue_to_sde.run(self._args())
+        self.assertEqual(list(self.out.iterdir()), [])
 
     def test_each_run_gets_its_own_timestamped_folder(self):
         # Two runs must not share a folder: outputs land in out/<UTC stamp>/.

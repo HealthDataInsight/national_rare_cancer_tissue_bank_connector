@@ -3,7 +3,7 @@
 Generates a throwaway PEM key, pseudonymises the fixture, drives the real
 SDE-supplied manifest script, then verifies every ``Manifest.csv`` signature
 against the public key with the SDE's PSS params. Skipped automatically if the
-script has not been placed in ``out/`` or its external tools aren't on PATH.
+script has not been placed in ``bin/`` or its external tools aren't on PATH.
 """
 import base64
 import csv
@@ -152,6 +152,25 @@ class StrictBundleVerification(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "stray.txt"):
             self._build(["data.csv"])
         self.assertFalse((self.dir / "TO_COPY").exists())
+
+    def test_script_failure_leaves_no_partial_bundle(self):
+        # A script that creates a partial TO_COPY then dies must not leave it
+        # behind — ship_to_sde would select it as the newest prepared run.
+        (self.dir / "create_manifest.sh").write_text(
+            "#!/bin/bash\nread -r _p\nmkdir -p TO_COPY\n"
+            "echo 'file_name,file_size,signed_hash' > TO_COPY/Manifest.csv\n"
+            "exit 7\n")
+        with self.assertRaisesRegex(RuntimeError, "exit 7"):
+            self._build(["data.csv"])
+        self.assertFalse((self.dir / "TO_COPY").exists())
+
+    def test_empty_leftover_to_copy_is_cleared_not_fatal(self):
+        # An empty TO_COPY from an earlier failure would trip the script's
+        # continue-prompt (eating the passphrase line) — it must be removed,
+        # and the run must then succeed.
+        (self.dir / "TO_COPY").mkdir()
+        to_copy = self._build(["data.csv"])
+        self.assertTrue((to_copy / "Manifest.csv").is_file())
 
     def test_missing_expected_file_aborts(self):
         with self.assertRaisesRegex(RuntimeError, "missing: other.csv"):

@@ -21,11 +21,11 @@ Example:
     --sftp-user org-project
 """
 import argparse
-import csv
 import logging
 import sys
 
 import env
+import manifest_bundle
 import sftp_deliver
 
 PRIVATE_KEY_ENV_VAR = env.PRIVATE_KEY_ENV_VAR
@@ -78,11 +78,17 @@ def parse_args(argv=None):
 def run(args):
     # Fail on bad preconditions BEFORE opening any connection.
     to_copy = newest_bundle_dir()
-    if to_copy is None or not any(to_copy.iterdir()):
+    if to_copy is None:
         raise FileNotFoundError(
             "nothing to ship: no prepared run under %s — run"
             " 'python src/tissue_to_sde.py --input <extract.csv>' first"
             % env.OUT_DIR)
+    if not any(to_copy.iterdir()):
+        raise FileNotFoundError(
+            "nothing to ship: the newest prepared run (%s) has an empty"
+            " TO_COPY — its preparation did not finish; delete that folder"
+            " (an earlier run, if any, then becomes the newest) or re-run"
+            " tissue_to_sde.py" % to_copy.parent.name)
     manifest = to_copy / "Manifest.csv"
     if not manifest.is_file():
         raise FileNotFoundError(
@@ -91,8 +97,7 @@ def run(args):
     # Only ship what the signed manifest covers: the SDE ignores (then
     # deletes) unlisted files, and a file added to TO_COPY/ after preparation
     # was never vetted. Exact two-way match or nothing goes.
-    with open(manifest, newline="", encoding="utf-8") as f:
-        listed = sorted(r["file_name"] for r in csv.DictReader(f))
+    listed = sorted(manifest_bundle.read_manifest_names(manifest))
     files = sorted(p.name for p in to_copy.iterdir()
                    if p.is_file() and p.name != "Manifest.csv")
     if files != listed:
