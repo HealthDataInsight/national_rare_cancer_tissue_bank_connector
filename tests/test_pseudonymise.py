@@ -92,20 +92,24 @@ class Transform(unittest.TestCase):
         # Header must be recognised despite the BOM — 1 data row, not 2.
         self.assertEqual((stats.read, stats.sent), (1, 1))
 
+    def _transform_text(self, text):
+        """Pseudonymise extract ``text``; return ``(stats, output rows)``."""
+        import tempfile
+        src = Path(tempfile.mkdtemp()) / "in.csv"
+        src.write_text(text, encoding="utf-8")
+        out = src.parent / "out.csv"
+        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        with open(out, newline="", encoding="utf-8") as f:
+            return stats, list(csv.reader(f))
+
     def test_reordered_header_reads_by_name(self):
         # Values are read by column NAME, so a reordered header must map each
         # value to the right field — the raw sample_id is hashed, never shipped.
-        import tempfile
-        src = Path(tempfile.mkdtemp()) / "swapped.csv"
         cols = list(pseudonymise.INPUT_HEADER)
         cols[3], cols[4] = cols[4], cols[3]  # sample_id <-> anatomical_site
-        src.write_text(",".join(cols) + "\nTSOK,RGT,2020,site,S1,ffpe,spec\n",
-                       encoding="utf-8")
-        out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        stats, rows = self._transform_text(
+            ",".join(cols) + "\nTSOK,RGT,2020,site,S1,ffpe,spec\n")
         self.assertEqual(stats.sent, 1)
-        with open(out, newline="", encoding="utf-8") as f:
-            rows = list(csv.reader(f))
         self.assertEqual(
             rows[1][1], pseudonymise.pseudonymise_sample_id("S1", TISSUE_BANK_SALT)
         )
@@ -116,18 +120,11 @@ class Transform(unittest.TestCase):
         # Review finding: positional reading shipped the raw SRI in the
         # provider_code column when the SRI column had moved. By-name reading
         # must map it correctly instead.
-        import tempfile
-        src = Path(tempfile.mkdtemp()) / "moved.csv"
-        src.write_text(
+        stats, rows = self._transform_text(
             "provider_code,service_report_identifier,sample_collection_year,"
             "sample_id,anatomical_site,ffpe_frozen,specimen_type\n"
-            "RGT,TS16-00228,2016,TS16-00228 A,719443008,441652008,123038009\n",
-            encoding="utf-8")
-        out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+            "RGT,TS16-00228,2016,TS16-00228 A,719443008,441652008,123038009\n")
         self.assertEqual(stats.sent, 1)
-        with open(out, newline="", encoding="utf-8") as f:
-            rows = list(csv.reader(f))
         self.assertEqual(
             rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT)
         )

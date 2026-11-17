@@ -3,6 +3,7 @@
 Holds the salts (``salts.py``), the key passphrase and the optional lookup DB
 location (``lookup.py``). Real environment variables win over .env.
 """
+import logging
 import os
 from pathlib import Path
 
@@ -68,3 +69,21 @@ def load_dotenv(path=None):
         key, sep, value = line.strip().partition("=")
         if sep and key and not key.startswith("#"):
             os.environ.setdefault(key.strip(), value.strip())
+
+
+def run_cli(parse_args, run, log, argv=None):
+    """Shared ``main()`` for the CLIs: load .env, parse, log, run.
+
+    Returns the exit code; any failure is logged as one clean line rather than
+    a traceback.
+    """
+    load_dotenv()
+    args = parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        return run(args)
+    except Exception as exc:  # surface a clean message, not a traceback
+        log.error("%s", exc)
+        return 1

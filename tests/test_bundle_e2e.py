@@ -24,6 +24,19 @@ _SCRIPT = manifest_bundle.find_script()
 _MISSING = manifest_bundle.missing_tools(_SCRIPT) if _SCRIPT else []
 
 
+def _private_key(work):
+    """A fresh unencrypted PEM key (PKCS#8 "BEGIN PRIVATE KEY") in ``work``.
+
+    openssl can sign with it and the script accepts it (only OpenSSH-format
+    keys are rejected).
+    """
+    key = work / "key.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
+                    "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
+                   check=True, capture_output=True)
+    return key
+
+
 @unittest.skipUnless(_SCRIPT is not None,
                      "manifest script not present — it is supplied by the"
                      " EE-SDE; place it in bin/ to run this test")
@@ -31,13 +44,8 @@ _MISSING = manifest_bundle.missing_tools(_SCRIPT) if _SCRIPT else []
 class BundleE2E(unittest.TestCase):
     def test_bundle_and_verify_signatures(self):
         work = Path(tempfile.mkdtemp())
-        key = work / "key.pem"
+        key = _private_key(work)
         pub = work / "pub.pem"
-        # Unencrypted PEM (PKCS#8 "BEGIN PRIVATE KEY") — openssl can sign with it
-        # and the script accepts it (only OpenSSH-format keys are rejected).
-        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
-                        "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
-                       check=True, capture_output=True)
         subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout",
                         "-out", str(pub)], check=True, capture_output=True)
 
@@ -73,10 +81,7 @@ class BundleE2E(unittest.TestCase):
         # build_bundle must refuse a bundle that doesn't represent every
         # dataset file instead of shipping an empty manifest.
         work = Path(tempfile.mkdtemp())
-        key = work / "key.pem"
-        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
-                        "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
-                       check=True, capture_output=True)
+        key = _private_key(work)
         dataset = work / "dataset"
         dataset.mkdir()
         # The only data file shares the manifest's name -> never bundled.
@@ -88,10 +93,7 @@ class BundleE2E(unittest.TestCase):
         # Regression: create_manifest.sh runs with cwd=dataset_dir, so a relative
         # key path must be made absolute first or the script can't find the key.
         work = Path(tempfile.mkdtemp())
-        key = work / "key.pem"
-        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
-                        "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
-                       check=True, capture_output=True)
+        key = _private_key(work)
         dataset = work / "dataset"
         dataset.mkdir()
         pseudonymise.transform(

@@ -1,4 +1,5 @@
 """CLI precondition tests: bad state must fail BEFORE the expensive stages."""
+import contextlib
 import csv
 import os
 import tempfile
@@ -195,10 +196,7 @@ class ShipEarlyValidation(unittest.TestCase):
         self._manifest("data.csv.gz")  # writes into the newest (self.to_copy)
         (self.out / "20261115T090000Z" / "TO_COPY" / "Manifest.csv").write_text(
             'file_name,file_size,signed_hash\n"data.csv.gz","1","sig"\n')
-        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
-        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV",
-                                                            no_dotenv):
-            os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
+        with self._without_private_key():
             with self.assertLogs("ship_to_sde", "WARNING") as logs:
                 # Stops at the missing key — after the selection announcement.
                 with self.assertRaises(ValueError):
@@ -220,6 +218,15 @@ class ShipEarlyValidation(unittest.TestCase):
         (self.to_copy / "data.csv.gz").write_bytes(b"x")
         with self.assertRaisesRegex(FileNotFoundError, "Manifest.csv"):
             ship_to_sde.run(self._args())
+
+    @contextlib.contextmanager
+    def _without_private_key(self):
+        """No SDE_PRIVATE_KEY, and the real .env can't refill it."""
+        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
+        with mock.patch.dict(os.environ), \
+                mock.patch.object(env, "DOTENV", no_dotenv):
+            os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
+            yield
 
     def _manifest(self, *names):
         lines = ["file_name,file_size,signed_hash"]
@@ -247,9 +254,7 @@ class ShipEarlyValidation(unittest.TestCase):
         self.to_copy.mkdir(parents=True)
         (self.to_copy / "data.csv.gz").write_bytes(b"x")
         self._manifest("data.csv.gz")
-        no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
-        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
-            os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
+        with self._without_private_key():
             with self.assertRaisesRegex(ValueError, ship_to_sde.PRIVATE_KEY_ENV_VAR):
                 ship_to_sde.run(self._args())
 

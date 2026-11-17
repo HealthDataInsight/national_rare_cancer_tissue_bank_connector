@@ -194,16 +194,7 @@ def _summary(stats, bundled, to_copy, lookup_db, lookup_rows, lookup_refreshed):
 
 
 def main(argv=None):
-    env.load_dotenv()
-    args = parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s")
-    try:
-        return run(args)
-    except Exception as exc:  # surface a clean message, not a traceback
-        log.error("%s", exc)
-        return 1
+    return env.run_cli(parse_args, run, log, argv)
 
 
 if __name__ == "__main__":
