@@ -22,7 +22,6 @@ pipeline.
 """
 import logging
 import os
-import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,8 +34,6 @@ import env
 # on backed-up storage (a relative path is relative to the repo root).
 DB_ENV_VAR = "TISSUE_BANK_LOOKUP_DB"
 DEFAULT_DB = env.REPO_ROOT / "db" / "sample_lookup.sqlite"
-DEFAULT_TABLE = "sample_lookup"
-_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 log = logging.getLogger("lookup")
 
@@ -71,11 +68,8 @@ class SqliteLookupSink:
     all inserts commit once on a clean exit, roll back on error.
     """
 
-    def __init__(self, db_path, table=DEFAULT_TABLE):
-        if not _IDENT.match(table):
-            raise ValueError("invalid table name: %r" % table)
+    def __init__(self, db_path):
         self.db_path = str(Path(db_path).expanduser())
-        self.table = table
         self.written = 0      # NEW rows added to the table this run
         self.refreshed = 0    # existing identical mappings re-offered (upserts)
         self.run_stamp = None
@@ -85,20 +79,20 @@ class SqliteLookupSink:
         self._conn = sqlite3.connect(self.db_path)
         self.run_stamp = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
-            "CREATE TABLE IF NOT EXISTS %s ("
+            "CREATE TABLE IF NOT EXISTS sample_lookup ("
             " pseudo_sample_id TEXT PRIMARY KEY,"
             " sample_id TEXT NOT NULL,"
             " date_added TEXT,"
-            " last_seen_at TEXT)" % self.table
+            " last_seen_at TEXT)"
         )
         # Migrate an earlier-schema DB in place (each ALTER fails harmlessly
         # when already applied).
-        for ddl in ("ALTER TABLE %s ADD COLUMN date_added TEXT",
-                    "ALTER TABLE %s ADD COLUMN last_seen_at TEXT",
-                    "ALTER TABLE %s DROP COLUMN active",
-                    "ALTER TABLE %s DROP COLUMN provider_code"):
+        for ddl in ("ALTER TABLE sample_lookup ADD COLUMN date_added TEXT",
+                    "ALTER TABLE sample_lookup ADD COLUMN last_seen_at TEXT",
+                    "ALTER TABLE sample_lookup DROP COLUMN active",
+                    "ALTER TABLE sample_lookup DROP COLUMN provider_code"):
             try:
-                self._conn.execute(ddl % self.table)
+                self._conn.execute(ddl)
             except sqlite3.OperationalError:
                 pass
         return self
@@ -117,7 +111,7 @@ class SqliteLookupSink:
         # Tripwire: refuse to let one pseudo_sample_id map to two different
         # sample_ids. Check the stored mapping first (indexed PK lookup, cheap).
         existing = self._conn.execute(
-            "SELECT sample_id FROM %s WHERE pseudo_sample_id=?" % self.table,
+            "SELECT sample_id FROM sample_lookup WHERE pseudo_sample_id=?",
             (pseudo_sample_id,),
         ).fetchone()
         if existing is not None and existing[0] != sample_id:
@@ -128,14 +122,13 @@ class SqliteLookupSink:
         # Same sample_id (or brand new): upsert, refreshing last_seen_at;
         # date_added keeps its first-sight value.
         self._conn.execute(
-            "INSERT INTO %s (pseudo_sample_id, sample_id, date_added,"
+            "INSERT INTO sample_lookup (pseudo_sample_id, sample_id, date_added,"
             " last_seen_at) VALUES (?, ?, ?, ?)"
             " ON CONFLICT(pseudo_sample_id) DO UPDATE SET"
             " last_seen_at=excluded.last_seen_at,"
             # Backfill first-sight for rows migrated from an earlier schema
             # (their date_added is NULL); never move an existing date.
-            " date_added=COALESCE(date_added, excluded.date_added)"
-            % self.table,
+            " date_added=COALESCE(date_added, excluded.date_added)",
             (pseudo_sample_id, sample_id, self.run_stamp, self.run_stamp),
         )
         # Count new rows and refreshes separately so the run summary matches
@@ -165,11 +158,8 @@ class SqliteLookupReader:
     Use as a context manager.
     """
 
-    def __init__(self, db_path, table=DEFAULT_TABLE):
-        if not _IDENT.match(table):
-            raise ValueError("invalid table name: %r" % table)
+    def __init__(self, db_path):
         self.db_path = str(Path(db_path).expanduser())
-        self.table = table
         self._conn = None
 
     def resolve(self, pseudo_sample_id):
@@ -179,7 +169,7 @@ class SqliteLookupReader:
                 "lookup reader is not open — use it as a context manager"
                 " (with open_lookup_reader(...) as reader)")
         cur = self._conn.execute(
-            "SELECT sample_id FROM %s WHERE pseudo_sample_id=?" % self.table,
+            "SELECT sample_id FROM sample_lookup WHERE pseudo_sample_id=?",
             (pseudo_sample_id,),
         )
         row = cur.fetchone()
@@ -196,7 +186,7 @@ class SqliteLookupReader:
         return False
 
 
-def open_lookup_sink(db_path, table=DEFAULT_TABLE):
+def open_lookup_sink(db_path):
     """Return a lookup WRITER for the configured target.
 
     A ``pseudo_sample_id`` arriving with a different ``sample_id`` than stored
@@ -207,9 +197,9 @@ def open_lookup_sink(db_path, table=DEFAULT_TABLE):
     ``postgresql://...``) and return the matching sink — callers only need the
     ``add`` / context-manager contract, so nothing else changes.
     """
-    return SqliteLookupSink(db_path, table=table)
+    return SqliteLookupSink(db_path)
 
 
-def open_lookup_reader(db_path, table=DEFAULT_TABLE):
+def open_lookup_reader(db_path):
     """Return a lookup READER for the configured target (SQLite today)."""
-    return SqliteLookupReader(db_path, table=table)
+    return SqliteLookupReader(db_path)

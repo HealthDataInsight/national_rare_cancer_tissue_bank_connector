@@ -85,10 +85,6 @@ class LookupTable(unittest.TestCase):
         after = query(db, "SELECT count(*) FROM sample_lookup")[0][0]
         self.assertEqual(before, after)
 
-    def test_rejects_bad_table_name(self):
-        with self.assertRaises(ValueError):
-            lookup.SqliteLookupSink(":memory:", table="bad name; DROP TABLE x")
-
 
 class LookupAccumulates(unittest.TestCase):
     """The table only grows: batches upsert, nothing is removed or flagged."""
