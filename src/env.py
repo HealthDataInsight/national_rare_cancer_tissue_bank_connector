@@ -20,7 +20,7 @@ OUT_DIR = REPO_ROOT / "out"
 
 
 PRIVATE_KEY_ENV_VAR = "SDE_PRIVATE_KEY"
-PASSPHRASE_ENV_VAR = "SDE_KEY_PASSPHRASE"
+KEY_PHRASE_ENV_VAR = "SDE_KEY_PASSPHRASE"
 
 
 def private_key_path():
@@ -40,7 +40,7 @@ def private_key_path():
 def key_passphrase():
     """The key's passphrase from SDE_KEY_PASSPHRASE ("" = unencrypted key)."""
     load_dotenv()
-    return os.environ.get(PASSPHRASE_ENV_VAR, "")
+    return os.environ.get(KEY_PHRASE_ENV_VAR, "")
 
 
 _LOADED = False

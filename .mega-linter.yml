@@ -8,6 +8,9 @@ APPLY_FIXES: none # all, none, or list of linter keys
 # lints file by file, so put src/ on its path or tests/ imports fail E0401.
 PYTHON_PYLINT_ARGUMENTS:
   - --init-hook=import sys; sys.path.insert(0, "src")
+# Bandit audits shipped code only. The tests run openssl via subprocess and
+# sign with throwaway unencrypted keys (passphrase=""), which is their job.
+PYTHON_BANDIT_FILTER_REGEX_EXCLUDE: "(^|/)tests/"
 ENABLE_LINTERS: # All other linters will be disabled by default
   - ACTION_ACTIONLINT
   - API_SPECTRAL

@@ -45,7 +45,7 @@ import pseudonymise
 import salts
 
 PRIVATE_KEY_ENV_VAR = env.PRIVATE_KEY_ENV_VAR
-PASSPHRASE_ENV_VAR = env.PASSPHRASE_ENV_VAR
+KEY_PHRASE_ENV_VAR = env.KEY_PHRASE_ENV_VAR
 # Each run's outbound files (the pseudonymised CSV + TO_COPY/) go into a
 # fresh timestamped folder under here. Git-ignored, created at runtime.
 OUT_DIR = env.OUT_DIR

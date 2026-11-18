@@ -29,7 +29,7 @@ import manifest_bundle
 import sftp_deliver
 
 PRIVATE_KEY_ENV_VAR = env.PRIVATE_KEY_ENV_VAR
-PASSPHRASE_ENV_VAR = env.PASSPHRASE_ENV_VAR
+KEY_PHRASE_ENV_VAR = env.KEY_PHRASE_ENV_VAR
 
 
 def newest_bundle_dir():
