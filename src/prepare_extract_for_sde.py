@@ -32,6 +32,7 @@ Secrets come from the environment, or from a .env file at the repo root (see
 Example:
   python src/prepare_extract_for_sde.py --input extract.csv
 """
+
 import argparse
 import logging
 import sys
@@ -55,7 +56,7 @@ log = logging.getLogger("prepare_extract_for_sde")
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Pseudonymise a CUH tissue extract and bundle it for the"
-                    " EE-SDE (step 1 of 2; ship_to_sde.py delivers).",
+        " EE-SDE (step 1 of 2; ship_to_sde.py delivers).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--input", required=True, help="Input tissue extract CSV.")
@@ -72,8 +73,8 @@ def default_output_name(provider, now=None):
     """
     if not provider or not provider.isalnum():
         raise ValueError(
-            "provider code for the file name must be alphanumeric, got: %r"
-            % provider)
+            "provider code for the file name must be alphanumeric, got: %r" % provider
+        )
     now = now or datetime.now(timezone.utc)
     return "tissue_extract_%s_%s.csv" % (provider, now.strftime("%Y%m%dT%H%M%SZ"))
 
@@ -86,16 +87,19 @@ def peek_provider(in_path):
     rather than hardcoding any trust here.
     """
     import csv
+
     with open(in_path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError("input file is empty — cannot determine provider_code")
-        cols = [c for c in reader.fieldnames
-                if (c or "").strip().lower() == "provider_code"]
+        cols = [
+            c for c in reader.fieldnames if (c or "").strip().lower() == "provider_code"
+        ]
         if not cols:
             raise ValueError(
                 "no provider_code column in the input header — cannot name the "
-                "output (header has: %s)" % ", ".join(reader.fieldnames))
+                "output (header has: %s)" % ", ".join(reader.fieldnames)
+            )
         for row in reader:
             value = (row.get(cols[0]) or "").strip()
             if value:
@@ -116,17 +120,21 @@ def run(args):
     lookup_db = lookup.db_path()
     # Every data file in a run folder is signed and shipped, so a lookup DB
     # (plain sample ids) relocated under out/ must never be used.
-    if OUT_DIR.resolve() in (lookup_db.resolve(),
-                             *lookup_db.resolve().parents):
-        raise ValueError("%s must not be inside %s: it holds plain sample ids "
-                         "and files in that directory are shipped to the SDE"
-                         % (lookup.DB_ENV_VAR, OUT_DIR))
+    if OUT_DIR.resolve() in (lookup_db.resolve(), *lookup_db.resolve().parents):
+        raise ValueError(
+            "%s must not be inside %s: it holds plain sample ids "
+            "and files in that directory are shipped to the SDE"
+            % (lookup.DB_ENV_VAR, OUT_DIR)
+        )
 
     ndrs_salt, tissue_bank_salt = salts.load()
     if ndrs_salt == tissue_bank_salt:
-        log.warning("%s equals %s: holders of the linkage salt can recompute "
-                    "pseudo_sample_ids", salts.TISSUE_BANK_ENV_VAR,
-                    salts.NDRS_ENV_VAR)
+        log.warning(
+            "%s equals %s: holders of the linkage salt can recompute "
+            "pseudo_sample_ids",
+            salts.TISSUE_BANK_ENV_VAR,
+            salts.NDRS_ENV_VAR,
+        )
 
     # The signing stage's prerequisites are cheap — check them now, before
     # the transform runs and before any lookup rows are committed, so a
@@ -134,8 +142,9 @@ def run(args):
     script = manifest_bundle.require_script()
     missing = manifest_bundle.missing_tools(script)
     if missing:
-        raise RuntimeError("the manifest script needs these tools on PATH: "
-                           + ", ".join(missing))
+        raise RuntimeError(
+            "the manifest script needs these tools on PATH: " + ", ".join(missing)
+        )
     if not private_key.is_file():
         raise FileNotFoundError("Private key not found: %s" % private_key)
 
@@ -150,47 +159,72 @@ def run(args):
 
     log.info("Pseudonymising %s -> %s", in_path, out_csv)
     with lookup.open_lookup_sink(lookup_db) as sink:
-        stats = pseudonymise.transform(in_path, out_csv, ndrs_salt,
-                                       tissue_bank_salt, lookup_sink=sink)
-    log.info("read %d rows, wrote %d, skipped %d (missing required field), "
-             "%d (malformed row width)",
-             stats.read, stats.sent, stats.skipped, stats.skipped_malformed)
-    log.info("lookup table: %d new rows (%d refreshed) -> %s",
-             sink.written, sink.refreshed, lookup_db)
+        stats = pseudonymise.transform(
+            in_path, out_csv, ndrs_salt, tissue_bank_salt, lookup_sink=sink
+        )
+    log.info(
+        "read %d rows, wrote %d, skipped %d (missing required field), "
+        "%d (malformed row width)",
+        stats.read,
+        stats.sent,
+        stats.skipped,
+        stats.skipped_malformed,
+    )
+    log.info(
+        "lookup table: %d new rows (%d refreshed) -> %s",
+        sink.written,
+        sink.refreshed,
+        lookup_db,
+    )
 
     # Stage 3: the SDE-supplied manifest/signing step.
     passphrase = env.key_passphrase()
     log.info("Building signed manifest bundle via %s", script)
     to_copy = manifest_bundle.build_bundle(
-        run_dir, private_key, passphrase=passphrase,
-        script_path=script, expected_files=[output_name])
+        run_dir,
+        private_key,
+        passphrase=passphrase,
+        script_path=script,
+        expected_files=[output_name],
+    )
     bundled = sorted(p.name for p in to_copy.iterdir() if p.is_file())
     log.info("Bundle ready in %s: %s", to_copy, ", ".join(bundled))
 
-    _summary(stats, bundled, to_copy, lookup_db=lookup_db,
-             lookup_rows=sink.written, lookup_refreshed=sink.refreshed)
+    _summary(
+        stats,
+        bundled,
+        to_copy,
+        lookup_db=lookup_db,
+        lookup_rows=sink.written,
+        lookup_refreshed=sink.refreshed,
+    )
     return 0
 
 
 def _summary(stats, bundled, to_copy, lookup_db, lookup_rows, lookup_refreshed):
-    log.info("\n".join([
-        "", "===== tissue extract preparation summary =====",
-        "rows read        : %d" % stats.read,
-        "rows pseudonymised: %d" % stats.sent,
-        "rows skipped (missing required field): %d" % stats.skipped,
-        "  - missing SRI        : %d" % stats.skipped_missing_sri,
-        "  - missing provider   : %d" % stats.skipped_missing_provider,
-        "  - missing sample_id  : %d" % stats.skipped_missing_sample_id,
-        "rows skipped (malformed row width): %d" % stats.skipped_malformed,
-        "lookup table rows: %d new (%d refreshed) -> %s"
-        % (lookup_rows, lookup_refreshed, lookup_db),
-        "files bundled    : %s" % (", ".join(bundled) or "(none)"),
-        "",
-        "Next: inspect %s" % to_copy,
-        "then deliver with: python src/ship_to_sde.py"
-        " --sftp-host <host> --sftp-user <user>",
-        "==============================================",
-    ]))
+    log.info(
+        "\n".join(
+            [
+                "",
+                "===== tissue extract preparation summary =====",
+                "rows read        : %d" % stats.read,
+                "rows pseudonymised: %d" % stats.sent,
+                "rows skipped (missing required field): %d" % stats.skipped,
+                "  - missing SRI        : %d" % stats.skipped_missing_sri,
+                "  - missing provider   : %d" % stats.skipped_missing_provider,
+                "  - missing sample_id  : %d" % stats.skipped_missing_sample_id,
+                "rows skipped (malformed row width): %d" % stats.skipped_malformed,
+                "lookup table rows: %d new (%d refreshed) -> %s"
+                % (lookup_rows, lookup_refreshed, lookup_db),
+                "files bundled    : %s" % (", ".join(bundled) or "(none)"),
+                "",
+                "Next: inspect %s" % to_copy,
+                "then deliver with: python src/ship_to_sde.py"
+                " --sftp-host <host> --sftp-user <user>",
+                "==============================================",
+            ]
+        )
+    )
 
 
 def main(argv=None):

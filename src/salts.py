@@ -9,6 +9,7 @@
 Both are secrets: they live in .env (see ``env.py``) or the environment,
 never in code.
 """
+
 import os
 
 import env
@@ -20,9 +21,11 @@ TISSUE_BANK_ENV_VAR = "TISSUE_BANK_PSEUDO_SALT"
 def load():
     """Return ``(ndrs_salt, tissue_bank_salt)``; ValueError names any missing."""
     env.load_dotenv()
-    missing = [name for name in (NDRS_ENV_VAR, TISSUE_BANK_ENV_VAR)
-               if not os.environ.get(name)]
+    missing = [
+        name for name in (NDRS_ENV_VAR, TISSUE_BANK_ENV_VAR) if not os.environ.get(name)
+    ]
     if missing:
-        raise ValueError("%s not set: put it in .env (see .env.example)"
-                         % ", ".join(missing))
+        raise ValueError(
+            "%s not set: put it in .env (see .env.example)" % ", ".join(missing)
+        )
     return os.environ[NDRS_ENV_VAR], os.environ[TISSUE_BANK_ENV_VAR]

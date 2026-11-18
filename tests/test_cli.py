@@ -1,4 +1,5 @@
 """CLI precondition tests: bad state must fail BEFORE the expensive stages."""
+
 import contextlib
 import csv
 import os
@@ -32,65 +33,88 @@ class PrepareEarlyValidation(unittest.TestCase):
         key = Path(tmp.name) / "key.pem"
         key.write_text("not a real key; only existence is checked early\n")
         db = Path(tmp.name) / "db" / "sample_lookup.sqlite"
-        for patcher in (mock.patch.object(prepare_extract_for_sde, "OUT_DIR", self.out),
-                        mock.patch.object(env, "BIN_DIR", self.bin),
-                        mock.patch.dict(os.environ, {
-                            lookup.DB_ENV_VAR: str(db),
-                            prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: str(key)})):
+        for patcher in (
+            mock.patch.object(prepare_extract_for_sde, "OUT_DIR", self.out),
+            mock.patch.object(env, "BIN_DIR", self.bin),
+            mock.patch.dict(
+                os.environ,
+                {
+                    lookup.DB_ENV_VAR: str(db),
+                    prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: str(key),
+                },
+            ),
+        ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def _args(self, *extra):
         return prepare_extract_for_sde.parse_args(
-            ["--input", str(FIXTURES / "sample_extract.csv"), *extra])
+            ["--input", str(FIXTURES / "sample_extract.csv"), *extra]
+        )
 
     def test_cli_surface_is_input_only(self):
         # The prepare step accepts only --input (and -v); removed switches
         # must be rejected, not silently ignored.
-        for flag in ("--no-ship", "--output-name=x.csv", "--sftp-host=h",
-                     "--manifest-script=s", "--no-lookup", "--prune-stale"):
+        for flag in (
+            "--no-ship",
+            "--output-name=x.csv",
+            "--sftp-host=h",
+            "--manifest-script=s",
+            "--no-lookup",
+            "--prune-stale",
+        ):
             with self.subTest(flag=flag), self.assertRaises(SystemExit):
                 self._args(flag)
 
     def test_default_output_name_is_provider_plus_utc_timestamp(self):
         from datetime import datetime, timezone
+
         fixed = datetime(2026, 11, 6, 12, 0, 0, tzinfo=timezone.utc)
-        self.assertEqual(prepare_extract_for_sde.default_output_name("RGT", fixed),
-                         "tissue_extract_RGT_20261106T120000Z.csv")
+        self.assertEqual(
+            prepare_extract_for_sde.default_output_name("RGT", fixed),
+            "tissue_extract_RGT_20261106T120000Z.csv",
+        )
         # The live default matches the pattern (sortable, no colons).
-        self.assertRegex(prepare_extract_for_sde.default_output_name("RGT"),
-                         r"^tissue_extract_RGT_\d{8}T\d{6}Z\.csv$")
+        self.assertRegex(
+            prepare_extract_for_sde.default_output_name("RGT"),
+            r"^tissue_extract_RGT_\d{8}T\d{6}Z\.csv$",
+        )
         # A non-alphanumeric provider must not reach a filename.
         with self.assertRaises(ValueError):
             prepare_extract_for_sde.default_output_name("R GT/..")
 
     def test_peek_provider_reads_from_data(self):
         self.assertEqual(
-            prepare_extract_for_sde.peek_provider(
-                FIXTURES / "sample_extract.csv"), "RGT")
+            prepare_extract_for_sde.peek_provider(FIXTURES / "sample_extract.csv"),
+            "RGT",
+        )
 
     def test_missing_script_fails_before_any_work(self):
         # No script in bin/: the run must stop with guidance BEFORE the
         # transform runs or any lookup row is written — nothing in out/.
         (self.bin / "create_manifest.sh").unlink()
-        with self.assertRaisesRegex(FileNotFoundError,
-                                    "add your manifest script"):
+        with self.assertRaisesRegex(FileNotFoundError, "add your manifest script"):
             prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_missing_key_file_fails_before_any_work(self):
-        with mock.patch.dict(os.environ,
-                             {prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: "nope.pem"}):
-            with self.assertRaisesRegex(FileNotFoundError,
-                                        "Private key not found"):
+        with mock.patch.dict(
+            os.environ, {prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR: "nope.pem"}
+        ):
+            with self.assertRaisesRegex(FileNotFoundError, "Private key not found"):
                 prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_each_run_gets_its_own_timestamped_folder(self):
         # Two runs must not share a folder: outputs land in out/<UTC stamp>/.
-        with mock.patch.object(prepare_extract_for_sde.manifest_bundle, "build_bundle",
-                               side_effect=RuntimeError("stop")), \
-                self.assertLogs("prepare_extract_for_sde", "INFO"):
+        with (
+            mock.patch.object(
+                prepare_extract_for_sde.manifest_bundle,
+                "build_bundle",
+                side_effect=RuntimeError("stop"),
+            ),
+            self.assertLogs("prepare_extract_for_sde", "INFO"),
+        ):
             with self.assertRaisesRegex(RuntimeError, "stop"):
                 prepare_extract_for_sde.run(self._args())
         (run_dir,) = [d for d in self.out.iterdir() if d.is_dir()]
@@ -111,17 +135,23 @@ class PrepareEarlyValidation(unittest.TestCase):
         with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
             os.environ.pop(prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR)
             with self.assertRaisesRegex(
-                    ValueError, prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR):
+                ValueError, prepare_extract_for_sde.PRIVATE_KEY_ENV_VAR
+            ):
                 prepare_extract_for_sde.run(self._args())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_missing_salt_fails_before_any_work(self):
-        both = {salts.NDRS_ENV_VAR: NDRS_SALT,
-                salts.TISSUE_BANK_ENV_VAR: TISSUE_BANK_SALT}
+        both = {
+            salts.NDRS_ENV_VAR: NDRS_SALT,
+            salts.TISSUE_BANK_ENV_VAR: TISSUE_BANK_SALT,
+        }
         no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"  # else .env refills it
         for missing in both:
-            with self.subTest(missing=missing), mock.patch.dict(os.environ, both), \
-                    mock.patch.object(env, "DOTENV", no_dotenv):
+            with (
+                self.subTest(missing=missing),
+                mock.patch.dict(os.environ, both),
+                mock.patch.object(env, "DOTENV", no_dotenv),
+            ):
                 del os.environ[missing]
                 args = self._args()
                 with self.assertRaisesRegex(ValueError, missing):
@@ -135,16 +165,20 @@ class PrepareEarlyValidation(unittest.TestCase):
         args = self._args()
         # assertLogs keeps run()'s log lines (incl. any equal-salts warning)
         # off the console.
-        with mock.patch.object(prepare_extract_for_sde.manifest_bundle, "build_bundle",
-                               side_effect=RuntimeError("stop after stage 2")), \
-                self.assertLogs("prepare_extract_for_sde", "INFO"):
+        with (
+            mock.patch.object(
+                prepare_extract_for_sde.manifest_bundle,
+                "build_bundle",
+                side_effect=RuntimeError("stop after stage 2"),
+            ),
+            self.assertLogs("prepare_extract_for_sde", "INFO"),
+        ):
             with self.assertRaisesRegex(RuntimeError, "stop after stage 2"):
                 prepare_extract_for_sde.run(args)
         (out,) = self.out.glob("*/tissue_extract_RGT_*.csv")
         with open(out, newline="", encoding="utf-8") as f:
             row = list(csv.reader(f))[1]  # TS16-00228 / "TS16-00228 A"
-        self.assertEqual(
-            row[0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT))
+        self.assertEqual(row[0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT))
         self.assertEqual(
             row[1],
             pseudonymise.pseudonymise_sample_id("TS16-00228 A", TISSUE_BANK_SALT),
@@ -179,11 +213,11 @@ class ShipEarlyValidation(unittest.TestCase):
         old_run.mkdir(parents=True)
         (old_run / "old.csv.gz").write_bytes(b"x")
         (old_run / "Manifest.csv").write_text(
-            'file_name,file_size,signed_hash\n"old.csv.gz","1","sig"\n')
+            'file_name,file_size,signed_hash\n"old.csv.gz","1","sig"\n'
+        )
         self.to_copy.mkdir(parents=True)  # 20261116T120000Z = newest
         (self.to_copy / "new.csv.gz").write_bytes(b"x")
-        with self.assertRaisesRegex(FileNotFoundError,
-                                    "20261116T120000Z"):
+        with self.assertRaisesRegex(FileNotFoundError, "20261116T120000Z"):
             ship_to_sde.run(self._args())  # newest lacks Manifest.csv
 
     def test_multiple_runs_announce_which_is_shipped(self):
@@ -195,7 +229,8 @@ class ShipEarlyValidation(unittest.TestCase):
             (tc / "data.csv.gz").write_bytes(b"x")
         self._manifest("data.csv.gz")  # writes into the newest (self.to_copy)
         (self.out / "20261115T090000Z" / "TO_COPY" / "Manifest.csv").write_text(
-            'file_name,file_size,signed_hash\n"data.csv.gz","1","sig"\n')
+            'file_name,file_size,signed_hash\n"data.csv.gz","1","sig"\n'
+        )
         with self._without_private_key():
             with self.assertLogs("ship_to_sde", "WARNING") as logs:
                 # Stops at the missing key — after the selection announcement.
@@ -223,8 +258,7 @@ class ShipEarlyValidation(unittest.TestCase):
     def _without_private_key(self):
         """No SDE_PRIVATE_KEY, and the real .env can't refill it."""
         no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"
-        with mock.patch.dict(os.environ), \
-                mock.patch.object(env, "DOTENV", no_dotenv):
+        with mock.patch.dict(os.environ), mock.patch.object(env, "DOTENV", no_dotenv):
             os.environ.pop(ship_to_sde.PRIVATE_KEY_ENV_VAR, None)
             yield
 
@@ -262,8 +296,10 @@ class ShipEarlyValidation(unittest.TestCase):
 class LoadDotenv(unittest.TestCase):
     def test_reads_pairs_skips_comments_and_env_wins(self):
         dotenv = Path(tempfile.mkdtemp()) / ".env"
-        dotenv.write_text("# comment\n\nNRCTD_A=from_file\nNRCTD_B = spaced \n"
-                          "NRCTD_C=from_file\n", encoding="utf-8")
+        dotenv.write_text(
+            "# comment\n\nNRCTD_A=from_file\nNRCTD_B = spaced \n" "NRCTD_C=from_file\n",
+            encoding="utf-8",
+        )
         with mock.patch.dict(os.environ, {"NRCTD_C": "from_env"}):
             env.load_dotenv(dotenv)
             self.assertEqual(os.environ["NRCTD_A"], "from_file")

@@ -20,6 +20,7 @@ Example:
   python src/ship_to_sde.py --sftp-host provider.sftp.eoe-sde.uk \
     --sftp-user org-project
 """
+
 import argparse
 import logging
 import sys
@@ -42,16 +43,21 @@ def newest_bundle_dir():
     """
     if not env.OUT_DIR.is_dir():
         return None
-    runs = sorted(d for d in env.OUT_DIR.iterdir()
-                  if d.is_dir() and (d / "TO_COPY").is_dir())
+    runs = sorted(
+        d for d in env.OUT_DIR.iterdir() if d.is_dir() and (d / "TO_COPY").is_dir()
+    )
     if not runs:
         return None
     if len(runs) > 1:
         log.warning(
             "%d prepared runs under %s; shipping the NEWEST (%s), not %s —"
             " if you meant an earlier run, delete the newer folder(s) and"
-            " re-run", len(runs), env.OUT_DIR, runs[-1].name,
-            ", ".join(d.name for d in runs[:-1]))
+            " re-run",
+            len(runs),
+            env.OUT_DIR,
+            runs[-1].name,
+            ", ".join(d.name for d in runs[:-1]),
+        )
     return runs[-1] / "TO_COPY"
 
 
@@ -65,7 +71,7 @@ log = logging.getLogger("ship_to_sde")
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Upload the prepared out/TO_COPY bundle to the"
-                    " EE-SDE (step 2 of 2; run prepare_extract_for_sde.py first).",
+        " EE-SDE (step 2 of 2; run prepare_extract_for_sde.py first).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--sftp-host", required=True, help="SDE SFTP host.")
@@ -82,24 +88,28 @@ def run(args):
         raise FileNotFoundError(
             "nothing to ship: no prepared run under %s — run"
             " 'python src/prepare_extract_for_sde.py --input <extract.csv>' first"
-            % env.OUT_DIR)
+            % env.OUT_DIR
+        )
     if not any(to_copy.iterdir()):
         raise FileNotFoundError(
             "nothing to ship: the newest prepared run (%s) has an empty"
             " TO_COPY — its preparation did not finish; delete that folder"
             " (an earlier run, if any, then becomes the newest) or re-run"
-            " prepare_extract_for_sde.py" % to_copy.parent.name)
+            " prepare_extract_for_sde.py" % to_copy.parent.name
+        )
     manifest = to_copy / "Manifest.csv"
     if not manifest.is_file():
         raise FileNotFoundError(
             "no Manifest.csv in %s — the bundle is incomplete; re-run"
-            " prepare_extract_for_sde.py" % to_copy)
+            " prepare_extract_for_sde.py" % to_copy
+        )
     # Only ship what the signed manifest covers: the SDE ignores (then
     # deletes) unlisted files, and a file added to TO_COPY/ after preparation
     # was never vetted. Exact two-way match or nothing goes.
     listed = sorted(manifest_bundle.read_manifest_names(manifest))
-    files = sorted(p.name for p in to_copy.iterdir()
-                   if p.is_file() and p.name != "Manifest.csv")
+    files = sorted(
+        p.name for p in to_copy.iterdir() if p.is_file() and p.name != "Manifest.csv"
+    )
     if files != listed:
         unlisted = sorted(set(files) - set(listed))
         absent = sorted(set(listed) - set(files))
@@ -107,31 +117,39 @@ def run(args):
             "bundle does not match its signed Manifest.csv (not in manifest:"
             " %s; listed but missing: %s) — re-run prepare_extract_for_sde.py instead"
             " of changing %s by hand"
-            % (", ".join(unlisted) or "(none)",
-               ", ".join(absent) or "(none)", to_copy))
+            % (", ".join(unlisted) or "(none)", ", ".join(absent) or "(none)", to_copy)
+        )
 
     private_key = env.private_key_path()
     if not private_key.is_file():
         raise FileNotFoundError("Private key not found: %s" % private_key)
     passphrase = env.key_passphrase()
 
-    log.info("Shipping %s: %s", to_copy,
-             ", ".join(files + ["Manifest.csv"]))
-    log.info("Delivering to %s@%s (landing directory)", args.sftp_user,
-             args.sftp_host)
+    log.info("Shipping %s: %s", to_copy, ", ".join(files + ["Manifest.csv"]))
+    log.info("Delivering to %s@%s (landing directory)", args.sftp_user, args.sftp_host)
     delivered = sftp_deliver.deliver(
-        to_copy, host=args.sftp_host, username=args.sftp_user,
-        private_key=private_key, remote_dir=REMOTE_DIR,
-        passphrase=passphrase or None, port=args.sftp_port,
-        log=lambda m: log.info("  %s", m))
+        to_copy,
+        host=args.sftp_host,
+        username=args.sftp_user,
+        private_key=private_key,
+        remote_dir=REMOTE_DIR,
+        passphrase=passphrase or None,
+        port=args.sftp_port,
+        log=lambda m: log.info("  %s", m),
+    )
 
-    log.info("\n".join([
-        "", "===== SDE delivery summary =====",
-        "files delivered : %s" % (", ".join(delivered) or "(none)"),
-        "destination     : %s@%s (landing directory)" % (args.sftp_user,
-                                                         args.sftp_host),
-        "================================",
-    ]))
+    log.info(
+        "\n".join(
+            [
+                "",
+                "===== SDE delivery summary =====",
+                "files delivered : %s" % (", ".join(delivered) or "(none)"),
+                "destination     : %s@%s (landing directory)"
+                % (args.sftp_user, args.sftp_host),
+                "================================",
+            ]
+        )
+    )
     return 0
 
 

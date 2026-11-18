@@ -16,6 +16,7 @@ The bash variant needs ``bash``, ``openssl``, ``gzip`` and ``ssh-keygen`` on
 PATH; the PowerShell variant needs ``powershell``. Both need a PEM (not
 OpenSSH-format) private key.
 """
+
 import csv
 import shutil
 import subprocess  # nosec B404  # runs the SDE-supplied signing script only
@@ -57,8 +58,8 @@ def require_script():
         raise FileNotFoundError(
             "No manifest script in %s: please add your manifest script"
             " file (%s). The EE-SDE supplies it at onboarding; it is not"
-            " part of this repository."
-            % (env.BIN_DIR, " or ".join(CANDIDATES)))
+            " part of this repository." % (env.BIN_DIR, " or ".join(CANDIDATES))
+        )
     return script
 
 
@@ -69,16 +70,22 @@ def read_manifest_names(manifest_path):
         if reader.fieldnames is None or "file_name" not in reader.fieldnames:
             raise ValueError(
                 "%s is not a valid SDE manifest: no file_name column"
-                " (header: %s)" % (manifest_path,
-                                   ", ".join(reader.fieldnames or [])))
+                " (header: %s)" % (manifest_path, ", ".join(reader.fieldnames or []))
+            )
         return [r["file_name"] for r in reader]
 
 
 def _command_for(script_path):
     """Build the invocation from the script's own type, not the host OS."""
     if Path(script_path).suffix.lower() == ".ps1":
-        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                "-File", str(script_path)]
+        return [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+        ]
     # bash explicitly: the shell script documents it fails under zsh/sh.
     return ["bash", str(script_path)]
 
@@ -92,12 +99,12 @@ def _required_tools_for(script_path):
 
 def missing_tools(script_path):
     """External tools the given script needs that are absent from PATH."""
-    return [t for t in _required_tools_for(script_path)
-            if shutil.which(t) is None]
+    return [t for t in _required_tools_for(script_path) if shutil.which(t) is None]
 
 
-def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
-                 expected_files=None):
+def build_bundle(
+    dataset_dir, private_key, passphrase, script_path=None, expected_files=None
+):
     """Run the SDE manifest script in ``dataset_dir``; return the ``TO_COPY`` path.
 
     ``dataset_dir`` is the folder holding the file(s) to bundle — the SDE
@@ -133,7 +140,8 @@ def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
         raise FileNotFoundError(
             "Manifest script not found: %s — please add your manifest script"
             " file in bin/ (the EE-SDE supplies it; it is not part of this"
-            " repository)." % script_path)
+            " repository)." % script_path
+        )
 
     missing = missing_tools(script_path)
     if missing:
@@ -148,8 +156,8 @@ def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
         if any(to_copy.iterdir()):
             raise RuntimeError(
                 "%s already exists and is non-empty; refusing to run so the "
-                "script's overwrite prompt can't block. Remove it first."
-                % to_copy)
+                "script's overwrite prompt can't block. Remove it first." % to_copy
+            )
         # Even an EMPTY leftover trips the script's "continue? (y/N)" prompt,
         # which would then consume the passphrase line from stdin.
         to_copy.rmdir()
@@ -192,31 +200,43 @@ def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
             # sweeps up every file in its folder (bar its own name and
             # Manifest.csv), so a stray file would otherwise be signed and
             # shipped.
-            unbundled = [n for n in expected
-                         if not any(_accounted_for(e, n) for e in listed)]
-            strays = [entry for entry in listed
-                      if not any(_accounted_for(entry, n) for n in expected)]
+            unbundled = [
+                n for n in expected if not any(_accounted_for(e, n) for e in listed)
+            ]
+            strays = [
+                entry
+                for entry in listed
+                if not any(_accounted_for(entry, n) for n in expected)
+            ]
             if unbundled or strays or not listed:
                 raise RuntimeError(
                     "bundle rejected (TO_COPY removed): Manifest.csv must"
                     " list exactly %s; missing: %s; unexpected: %s — %s must"
                     " contain only the file(s) to send"
-                    % (", ".join(expected), ", ".join(unbundled) or "(none)",
-                       ", ".join(strays) or "(none)", dataset_dir))
+                    % (
+                        ", ".join(expected),
+                        ", ".join(unbundled) or "(none)",
+                        ", ".join(strays) or "(none)",
+                        dataset_dir,
+                    )
+                )
         else:
             # The script exits 0 even if its name-based find excluded a
             # dataset file (e.g. one named like the manifest or the script
             # itself) — verify every dataset file is actually represented in
             # the manifest before calling the bundle good.
-            dataset_files = [q.name for q in dataset_dir.iterdir()
-                             if q.is_file()]
-            unbundled = [n for n in dataset_files
-                         if not any(_accounted_for(e, n) for e in listed)]
+            dataset_files = [q.name for q in dataset_dir.iterdir() if q.is_file()]
+            unbundled = [
+                n
+                for n in dataset_files
+                if not any(_accounted_for(e, n) for e in listed)
+            ]
             if not listed or unbundled:
                 raise RuntimeError(
                     "bundle incomplete: Manifest.csv lists %d file(s);"
                     " dataset file(s) not represented: %s"
-                    % (len(listed), ", ".join(unbundled) or "(none)"))
+                    % (len(listed), ", ".join(unbundled) or "(none)")
+                )
     except BaseException:
         # Never leave a partial/unverified bundle for ship_to_sde to find.
         shutil.rmtree(to_copy, ignore_errors=True)
@@ -232,11 +252,11 @@ def _accounted_for(entry, name):
     (entries extending ``name`` + ".gz."). Anything else — including a
     different file whose name merely starts with ``name`` — is not a match.
     """
-    return (entry == name or entry == name + ".gz"
-            or entry.startswith(name + ".gz."))
+    return entry == name or entry == name + ".gz" or entry.startswith(name + ".gz.")
 
 
 def _base_env():
     import os
+
     # Pass through the existing env (PATH etc.); callers add PRIVATE_KEY.
     return dict(os.environ)

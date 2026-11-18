@@ -4,6 +4,7 @@ Run with: mise run tests
 (or: PYTHONPATH=src python -m unittest discover -s tests). Uses only stdlib so
 it runs anywhere pytest is unavailable.
 """
+
 import csv
 import hashlib
 import unittest
@@ -58,6 +59,7 @@ class PseudonymVectors(unittest.TestCase):
 class Transform(unittest.TestCase):
     def _run(self):
         import tempfile
+
         out = Path(tempfile.mkdtemp()) / "out.csv"
         stats = pseudonymise.transform(
             FIXTURES / "sample_extract.csv", out, NDRS_SALT, TISSUE_BANK_SALT
@@ -83,9 +85,12 @@ class Transform(unittest.TestCase):
 
     def test_utf8_bom_header_still_detected(self):
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "bom.csv"
-        body = (",".join(pseudonymise.INPUT_HEADER) + "\n"
-                "TSOK,RGT,2020,S1,site,ffpe,spec\n")
+        body = (
+            ",".join(pseudonymise.INPUT_HEADER) + "\n"
+            "TSOK,RGT,2020,S1,site,ffpe,spec\n"
+        )
         src.write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))  # Excel CSV UTF-8
         out = src.parent / "out.csv"
         stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
@@ -95,6 +100,7 @@ class Transform(unittest.TestCase):
     def _transform_text(self, text):
         """Pseudonymise extract ``text``; return ``(stats, output rows)``."""
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "in.csv"
         src.write_text(text, encoding="utf-8")
         out = src.parent / "out.csv"
@@ -108,7 +114,8 @@ class Transform(unittest.TestCase):
         cols = list(pseudonymise.INPUT_HEADER)
         cols[3], cols[4] = cols[4], cols[3]  # sample_id <-> anatomical_site
         stats, rows = self._transform_text(
-            ",".join(cols) + "\nTSOK,RGT,2020,site,S1,ffpe,spec\n")
+            ",".join(cols) + "\nTSOK,RGT,2020,site,S1,ffpe,spec\n"
+        )
         self.assertEqual(stats.sent, 1)
         self.assertEqual(
             rows[1][1], pseudonymise.pseudonymise_sample_id("S1", TISSUE_BANK_SALT)
@@ -123,7 +130,8 @@ class Transform(unittest.TestCase):
         stats, rows = self._transform_text(
             "provider_code,service_report_identifier,sample_collection_year,"
             "sample_id,anatomical_site,ffpe_frozen,specimen_type\n"
-            "RGT,TS16-00228,2016,TS16-00228 A,719443008,441652008,123038009\n")
+            "RGT,TS16-00228,2016,TS16-00228 A,719443008,441652008,123038009\n"
+        )
         self.assertEqual(stats.sent, 1)
         self.assertEqual(
             rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT)
@@ -137,12 +145,14 @@ class Transform(unittest.TestCase):
         # columns — the raw sample_id would land in a pass-through field. Such
         # rows must be skipped and tallied, never shipped.
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "short.csv"
         src.write_text(
             ",".join(pseudonymise.INPUT_HEADER) + "\n"
             "RGT,2016,TS16-1 A,719443008,441652008,123038009\n"  # 6 cells
-            "TSOK,RGT,2020,S1,site,ffpe,spec\n",                 # valid
-            encoding="utf-8")
+            "TSOK,RGT,2020,S1,site,ffpe,spec\n",  # valid
+            encoding="utf-8",
+        )
         out = src.parent / "out.csv"
         stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
         self.assertEqual(stats.skipped_malformed, 1)
@@ -152,11 +162,13 @@ class Transform(unittest.TestCase):
 
     def test_long_row_skipped(self):
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "long.csv"
         src.write_text(
             ",".join(pseudonymise.INPUT_HEADER) + "\n"
             "TSOK,RGT,2020,S1,site,ffpe,spec,SPURIOUS\n",  # 8 cells
-            encoding="utf-8")
+            encoding="utf-8",
+        )
         stats = pseudonymise.transform(
             src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
         )
@@ -166,11 +178,13 @@ class Transform(unittest.TestCase):
     def test_unnamed_trailing_header_column_rejected(self):
         # Data under an unnamed column could only be dropped silently — abort.
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "trailing.csv"
         src.write_text(
             ",".join(pseudonymise.INPUT_HEADER) + ",\n"
             "TSOK,RGT,2020,S1,site,ffpe,spec,notes\n",
-            encoding="utf-8")
+            encoding="utf-8",
+        )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
                 src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
@@ -178,10 +192,12 @@ class Transform(unittest.TestCase):
 
     def test_missing_column_rejected(self):
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "missing.csv"
         cols = [c for c in pseudonymise.INPUT_HEADER if c != "sample_id"]
-        src.write_text(",".join(cols) + "\nTSOK,RGT,2020,site,ffpe,spec\n",
-                       encoding="utf-8")
+        src.write_text(
+            ",".join(cols) + "\nTSOK,RGT,2020,site,ffpe,spec\n", encoding="utf-8"
+        )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
                 src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
@@ -191,11 +207,13 @@ class Transform(unittest.TestCase):
         # An unknown column signals upstream drift and may carry identifying
         # data we must not guess about — abort rather than ship around it.
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "extra.csv"
         src.write_text(
             ",".join(pseudonymise.INPUT_HEADER) + ",patient_name\n"
             "TSOK,RGT,2020,S1,site,ffpe,spec,Jane\n",
-            encoding="utf-8")
+            encoding="utf-8",
+        )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
                 src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
@@ -205,10 +223,12 @@ class Transform(unittest.TestCase):
         # The header is REQUIRED: without it there is no proof the column
         # positions are right, and a wrong guess could ship a raw identifier.
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "noheader.csv"
         src.write_text(
             "TS16-00228,RGT,2016,TS16-00228 A,719443008,441652008,123038009\n",
-            encoding="utf-8")
+            encoding="utf-8",
+        )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
                 src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
@@ -216,6 +236,7 @@ class Transform(unittest.TestCase):
 
     def test_empty_file_rejected(self):
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "empty.csv"
         src.write_text("", encoding="utf-8")
         with self.assertRaises(ValueError):
@@ -232,23 +253,31 @@ class Transform(unittest.TestCase):
             def add(self, sample_id, pseudo_sample_id):
                 if sample_id == "TS16-00228 A":
                     raise lookup.LookupConflictError("conflict")
+
         import tempfile
+
         out = Path(tempfile.mkdtemp()) / "out.csv"
         with self.assertRaises(lookup.LookupConflictError):
             pseudonymise.transform(
-                FIXTURES / "sample_extract.csv", out, NDRS_SALT,
-                TISSUE_BANK_SALT, lookup_sink=ConflictingSink())
+                FIXTURES / "sample_extract.csv",
+                out,
+                NDRS_SALT,
+                TISSUE_BANK_SALT,
+                lookup_sink=ConflictingSink(),
+            )
 
     def test_missing_any_required_field_is_skipped(self):
         import tempfile
+
         src = Path(tempfile.mkdtemp()) / "in.csv"
         # One row missing two required fields at once -> skipped once, two
         # per-field counters incremented.
         src.write_text(
             ",".join(pseudonymise.INPUT_HEADER) + "\n"
-            "TSOK,RGT,2020,S1,site,ffpe,spec\n"      # valid
-            ",RGT,2020,,site,ffpe,spec\n",           # missing SRI AND sample_id
-            encoding="utf-8")
+            "TSOK,RGT,2020,S1,site,ffpe,spec\n"  # valid
+            ",RGT,2020,,site,ffpe,spec\n",  # missing SRI AND sample_id
+            encoding="utf-8",
+        )
         out = src.parent / "out.csv"
         stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
         self.assertEqual(stats.read, 2)
@@ -262,7 +291,7 @@ class Transform(unittest.TestCase):
         _, rows = self._run()
         self.assertEqual(rows[0], pseudonymise.OUTPUT_HEADER)
         flat = "\n".join(",".join(r) for r in rows)
-        self.assertNotIn("TS16-00228", flat)   # raw SRI gone
+        self.assertNotIn("TS16-00228", flat)  # raw SRI gone
         self.assertNotIn("RGT12345678-001", flat)  # raw sample_id gone
 
     def test_quoted_comma_field_round_trips(self):
@@ -274,7 +303,8 @@ class Transform(unittest.TestCase):
         _, rows = self._run()
         # First fixture data row is TS16-00228 / "TS16-00228 A".
         self.assertEqual(
-            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT))
+            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT)
+        )
         self.assertEqual(
             rows[1][1],
             pseudonymise.pseudonymise_sample_id("TS16-00228 A", TISSUE_BANK_SALT),

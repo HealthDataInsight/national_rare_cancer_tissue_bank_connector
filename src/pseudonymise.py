@@ -23,17 +23,28 @@ ever seeing a raw identifier:
 
 The two pseudonyms use SEPARATE salts; see ``salts.py``.
 """
+
 import csv
 import hashlib
 from dataclasses import dataclass
 
 INPUT_HEADER = [
-    "service_report_identifier", "provider_code", "sample_collection_year",
-    "sample_id", "anatomical_site", "ffpe_frozen", "specimen_type",
+    "service_report_identifier",
+    "provider_code",
+    "sample_collection_year",
+    "sample_id",
+    "anatomical_site",
+    "ffpe_frozen",
+    "specimen_type",
 ]
 OUTPUT_HEADER = [
-    "pseudo_sri", "pseudo_sample_id", "provider_code", "sample_collection_year",
-    "anatomical_site", "ffpe_frozen", "specimen_type",
+    "pseudo_sri",
+    "pseudo_sample_id",
+    "provider_code",
+    "sample_collection_year",
+    "anatomical_site",
+    "ffpe_frozen",
+    "specimen_type",
 ]
 
 # Hash prefix for the per-sample key. Internal to the tissue extract (unlike
@@ -65,9 +76,9 @@ REQUIRED_FIELDS = ("service_report_identifier", "provider_code", "sample_id")
 
 @dataclass
 class TransformStats:
-    read: int = 0       # non-blank data rows seen
-    sent: int = 0       # rows written to the output
-    skipped: int = 0    # rows dropped for a missing required field (unique rows)
+    read: int = 0  # non-blank data rows seen
+    sent: int = 0  # rows written to the output
+    skipped: int = 0  # rows dropped for a missing required field (unique rows)
     # Per-field tallies of WHY rows were skipped. A row missing more than one
     # required field increments each relevant counter, so these can sum to more
     # than `skipped`.
@@ -107,8 +118,10 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
     stats = TransformStats()
     # utf-8-sig: transparently strips a leading UTF-8 BOM (Excel's "CSV UTF-8"),
     # which str.strip() would NOT remove and which would defeat header detection.
-    with open(in_path, newline="", encoding="utf-8-sig") as fin, \
-            open(out_path, "w", newline="", encoding="utf-8") as fout:
+    with (
+        open(in_path, newline="", encoding="utf-8-sig") as fin,
+        open(out_path, "w", newline="", encoding="utf-8") as fout,
+    ):
         # Read by COLUMN NAME, not position: order-independent, and an unknown
         # column can never be passed through because only the seven named
         # fields are ever read. restval=None marks a SHORT row (a named field
@@ -119,8 +132,8 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
         writer = csv.writer(fout)
         if reader.fieldnames is None:
             raise ValueError(
-                "input file is empty — expected the header: %s"
-                % ",".join(INPUT_HEADER))
+                "input file is empty — expected the header: %s" % ",".join(INPUT_HEADER)
+            )
         # The header must carry exactly the expected columns (any order): the
         # names are the only proof we are reading the right data. An unnamed
         # (empty) header cell is rejected too — data under it could only be
@@ -128,14 +141,18 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
         norm = [(c or "").strip().lower() for c in reader.fieldnames]
         if sorted(norm) != sorted(INPUT_HEADER):
             missing = sorted(set(INPUT_HEADER) - set(norm))
-            unexpected = sorted(n if n else "(unnamed)"
-                                for n in set(norm) - set(INPUT_HEADER))
+            unexpected = sorted(
+                n if n else "(unnamed)" for n in set(norm) - set(INPUT_HEADER)
+            )
             raise ValueError(
                 "missing or unexpected input header:\n"
                 "  expected columns: %s\n  missing: %s\n  unexpected: %s"
-                % (",".join(INPUT_HEADER),
-                   ", ".join(missing) or "(none)",
-                   ", ".join(unexpected) or "(none)"))
+                % (
+                    ",".join(INPUT_HEADER),
+                    ", ".join(missing) or "(none)",
+                    ", ".join(unexpected) or "(none)",
+                )
+            )
         # Map each expected name to the fieldname as actually spelled in the
         # file, so values survive case/whitespace differences in the header.
         key = {(c or "").strip().lower(): c for c in reader.fieldnames}
@@ -144,8 +161,9 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
             # Width check: a data row carries no names, so a missing or extra
             # cell pairs later values with the wrong column names — trusting it
             # could ship a raw identifier in a pass-through field.
-            if row.get(extra) is not None or \
-                    any(row.get(key[n]) is None for n in INPUT_HEADER):
+            if row.get(extra) is not None or any(
+                row.get(key[n]) is None for n in INPUT_HEADER
+            ):
                 stats.read += 1
                 stats.skipped_malformed += 1
                 continue
@@ -184,10 +202,16 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
             # sample.
             if lookup_sink is not None:
                 lookup_sink.add(sample_id, pseudo_sample_id)
-            writer.writerow([
-                pseudonymise_sri(sri, ndrs_salt),
-                pseudo_sample_id,
-                provider, year, site, ffpe, specimen,
-            ])
+            writer.writerow(
+                [
+                    pseudonymise_sri(sri, ndrs_salt),
+                    pseudo_sample_id,
+                    provider,
+                    year,
+                    site,
+                    ffpe,
+                    specimen,
+                ]
+            )
             stats.sent += 1
     return stats

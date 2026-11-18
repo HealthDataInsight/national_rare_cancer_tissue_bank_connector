@@ -15,6 +15,7 @@ patient-derived data, so an impostor endpoint must never be trusted silently.
 ``paramiko`` is imported lazily so preparation (``prepare_extract_for_sde.py``) and the
 tests run without it installed.
 """
+
 import posixpath
 from pathlib import Path
 
@@ -30,8 +31,17 @@ def _ordered_files(to_copy_dir):
     return others + manifest
 
 
-def deliver(to_copy_dir, host, username, private_key, remote_dir,
-            passphrase=None, port=22, temp_suffix=".part", log=None):
+def deliver(
+    to_copy_dir,
+    host,
+    username,
+    private_key,
+    remote_dir,
+    passphrase=None,
+    port=22,
+    temp_suffix=".part",
+    log=None,
+):
     """Upload the bundle in ``to_copy_dir`` to ``remote_dir`` on the SDE.
 
     Returns the list of remote file names delivered (in upload order). Uses
@@ -58,9 +68,13 @@ def deliver(to_copy_dir, host, username, private_key, remote_dir,
     # Fail hard on an unrecognised server identity key: never trust an impostor.
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     client.connect(
-        hostname=host, port=port, username=username,
-        key_filename=key_path, passphrase=passphrase,
-        look_for_keys=False, allow_agent=False,
+        hostname=host,
+        port=port,
+        username=username,
+        key_filename=key_path,
+        passphrase=passphrase,
+        look_for_keys=False,
+        allow_agent=False,
     )
     delivered = []
     try:

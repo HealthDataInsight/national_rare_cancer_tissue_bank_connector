@@ -3,6 +3,7 @@
 Holds the salts (``salts.py``), the key passphrase and the optional lookup DB
 location (``lookup.py``). Real environment variables win over .env.
 """
+
 import logging
 import os
 from pathlib import Path
@@ -32,8 +33,9 @@ def private_key_path():
     load_dotenv()
     value = os.environ.get(PRIVATE_KEY_ENV_VAR)
     if not value:
-        raise ValueError("%s is not set: put it in .env (see .env.example)"
-                         % PRIVATE_KEY_ENV_VAR)
+        raise ValueError(
+            "%s is not set: put it in .env (see .env.example)" % PRIVATE_KEY_ENV_VAR
+        )
     return REPO_ROOT / Path(value).expanduser()
 
 
@@ -81,7 +83,8 @@ def run_cli(parse_args, run, log, argv=None):
     args = parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s")
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
     try:
         return run(args)
     except Exception as exc:  # surface a clean message, not a traceback

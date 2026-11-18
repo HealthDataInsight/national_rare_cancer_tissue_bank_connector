@@ -20,6 +20,7 @@ interface (``add`` / context manager), so a networked-DB sink (Postgres, etc.)
 can be dropped in later via :func:`open_lookup_sink` without touching the
 pipeline.
 """
+
 import logging
 import os
 import sqlite3
@@ -70,8 +71,8 @@ class SqliteLookupSink:
 
     def __init__(self, db_path):
         self.db_path = str(Path(db_path).expanduser())
-        self.written = 0      # NEW rows added to the table this run
-        self.refreshed = 0    # existing identical mappings re-offered (upserts)
+        self.written = 0  # NEW rows added to the table this run
+        self.refreshed = 0  # existing identical mappings re-offered (upserts)
         self.run_stamp = None
         self._conn = None
 
@@ -87,10 +88,12 @@ class SqliteLookupSink:
         )
         # Migrate an earlier-schema DB in place (each ALTER fails harmlessly
         # when already applied).
-        for ddl in ("ALTER TABLE sample_lookup ADD COLUMN date_added TEXT",
-                    "ALTER TABLE sample_lookup ADD COLUMN last_seen_at TEXT",
-                    "ALTER TABLE sample_lookup DROP COLUMN active",
-                    "ALTER TABLE sample_lookup DROP COLUMN provider_code"):
+        for ddl in (
+            "ALTER TABLE sample_lookup ADD COLUMN date_added TEXT",
+            "ALTER TABLE sample_lookup ADD COLUMN last_seen_at TEXT",
+            "ALTER TABLE sample_lookup DROP COLUMN active",
+            "ALTER TABLE sample_lookup DROP COLUMN provider_code",
+        ):
             try:
                 self._conn.execute(ddl)
             except sqlite3.OperationalError:
@@ -107,7 +110,8 @@ class SqliteLookupSink:
         if self._conn is None:
             raise RuntimeError(
                 "lookup sink is not open — use it as a context manager"
-                " (with open_lookup_sink(...) as sink)")
+                " (with open_lookup_sink(...) as sink)"
+            )
         # Tripwire: refuse to let one pseudo_sample_id map to two different
         # sample_ids. Check the stored mapping first (indexed PK lookup, cheap).
         existing = self._conn.execute(
@@ -118,7 +122,8 @@ class SqliteLookupSink:
             raise LookupConflictError(
                 "lookup conflict: pseudo_sample_id %s already maps to "
                 "sample_id %r but got %r — not overwriting"
-                % (pseudo_sample_id, existing[0], sample_id))
+                % (pseudo_sample_id, existing[0], sample_id)
+            )
         # Same sample_id (or brand new): upsert, refreshing last_seen_at;
         # date_added keeps its first-sight value.
         self._conn.execute(
@@ -167,7 +172,8 @@ class SqliteLookupReader:
         if self._conn is None:
             raise RuntimeError(
                 "lookup reader is not open — use it as a context manager"
-                " (with open_lookup_reader(...) as reader)")
+                " (with open_lookup_reader(...) as reader)"
+            )
         cur = self._conn.execute(
             "SELECT sample_id FROM sample_lookup WHERE pseudo_sample_id=?",
             (pseudo_sample_id,),

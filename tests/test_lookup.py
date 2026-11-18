@@ -1,4 +1,5 @@
 """Tests for the lab-side sample lookup table."""
+
 import contextlib
 import os
 import sqlite3
@@ -93,16 +94,19 @@ class LookupAccumulates(unittest.TestCase):
         return Path(tempfile.mkdtemp()) / "lookup.sqlite"
 
     def _rows(self, db):
-        return query(db, "SELECT sample_id, date_added, last_seen_at"
-                         " FROM sample_lookup ORDER BY sample_id")
+        return query(
+            db,
+            "SELECT sample_id, date_added, last_seen_at"
+            " FROM sample_lookup ORDER BY sample_id",
+        )
 
     def test_unseen_mappings_kept_untouched(self):
         db = self._db()
-        with lookup.open_lookup_sink(db) as s1:        # batch 1: A, B, C
+        with lookup.open_lookup_sink(db) as s1:  # batch 1: A, B, C
             s1.add("A", "PA")
             s1.add("B", "PB")
             s1.add("C", "PC")
-        with lookup.open_lookup_sink(db) as s2:        # batch 2: A, B, D
+        with lookup.open_lookup_sink(db) as s2:  # batch 2: A, B, D
             s2.add("A", "PA")
             s2.add("B", "PB")
             s2.add("D", "PD")
@@ -117,24 +121,25 @@ class LookupAccumulates(unittest.TestCase):
         with lookup.open_lookup_sink(db) as s1:
             s1.add("A", "PA")
             first_stamp = s1.run_stamp
-        with lookup.open_lookup_sink(db) as s2:        # A re-offered later
+        with lookup.open_lookup_sink(db) as s2:  # A re-offered later
             s2.add("A", "PA")
             second_stamp = s2.run_stamp
         ((_, date_added, last_seen),) = self._rows(db)
-        self.assertEqual(date_added, first_stamp)   # first sight, kept
-        self.assertEqual(last_seen, second_stamp)   # refreshed per batch
+        self.assertEqual(date_added, first_stamp)  # first sight, kept
+        self.assertEqual(last_seen, second_stamp)  # refreshed per batch
         self.assertNotEqual(first_stamp, second_stamp)
 
     def test_earlier_schema_db_is_migrated(self):
         # A DB created with the earlier columns must keep working.
         db = self._db()
         conn = sqlite3.connect(db)
-        conn.execute("CREATE TABLE sample_lookup ("
-                     "pseudo_sample_id TEXT PRIMARY KEY,"
-                     "sample_id TEXT NOT NULL, provider_code TEXT,"
-                     "active INTEGER NOT NULL DEFAULT 1)")
         conn.execute(
-            "INSERT INTO sample_lookup VALUES ('POLD', 'OLD', 'RGT', 0)")
+            "CREATE TABLE sample_lookup ("
+            "pseudo_sample_id TEXT PRIMARY KEY,"
+            "sample_id TEXT NOT NULL, provider_code TEXT,"
+            "active INTEGER NOT NULL DEFAULT 1)"
+        )
+        conn.execute("INSERT INTO sample_lookup VALUES ('POLD', 'OLD', 'RGT', 0)")
         conn.commit()
         conn.close()
         with lookup.open_lookup_sink(db) as s:
@@ -148,8 +153,8 @@ class LookupAccumulates(unittest.TestCase):
             s.add("OLD", "POLD")
             stamp = s.run_stamp
         rows = {r[0]: r for r in self._rows(db)}
-        self.assertEqual(rows["OLD"][1], stamp)   # date_added backfilled
-        self.assertEqual(rows["OLD"][2], stamp)   # last_seen_at refreshed
+        self.assertEqual(rows["OLD"][1], stamp)  # date_added backfilled
+        self.assertEqual(rows["OLD"][2], stamp)  # last_seen_at refreshed
 
 
 class LookupConflictTripwire(unittest.TestCase):
@@ -188,8 +193,7 @@ class DbPath(unittest.TestCase):
             return lookup.db_path()
 
     def test_defaults_to_repo_db_dir(self):
-        self.assertEqual(
-            self._db_path(), env.REPO_ROOT / "db" / "sample_lookup.sqlite")
+        self.assertEqual(self._db_path(), env.REPO_ROOT / "db" / "sample_lookup.sqlite")
 
     def test_absolute_override_used_as_is(self):
         elsewhere = Path(tempfile.mkdtemp()) / "lookup.sqlite"
@@ -198,7 +202,8 @@ class DbPath(unittest.TestCase):
     def test_relative_override_is_relative_to_repo_root(self):
         self.assertEqual(
             self._db_path("store/lookup.sqlite"),
-            env.REPO_ROOT / "store" / "lookup.sqlite")
+            env.REPO_ROOT / "store" / "lookup.sqlite",
+        )
 
 
 if __name__ == "__main__":
