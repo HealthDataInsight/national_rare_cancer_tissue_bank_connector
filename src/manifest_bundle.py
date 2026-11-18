@@ -96,7 +96,7 @@ def missing_tools(script_path):
             if shutil.which(t) is None]
 
 
-def build_bundle(dataset_dir, private_key, passphrase="", script_path=None,
+def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
                  expected_files=None):
     """Run the SDE manifest script in ``dataset_dir``; return the ``TO_COPY`` path.
 
