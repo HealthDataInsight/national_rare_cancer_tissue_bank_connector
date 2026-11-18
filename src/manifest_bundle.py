@@ -18,7 +18,7 @@ OpenSSH-format) private key.
 """
 import csv
 import shutil
-import subprocess
+import subprocess  # nosec B404  # runs the SDE-supplied signing script only
 from pathlib import Path
 
 import env
@@ -163,7 +163,7 @@ def build_bundle(dataset_dir, private_key, passphrase, script_path=None,
         # the bash script; the PowerShell variant is assumed to match). The
         # timeout stops a script that prompts on the console from hanging
         # the run forever with its output captured.
-        proc = subprocess.run(
+        proc = subprocess.run(  # nosec B603  # fixed argv to bin/ script, no shell
             _command_for(script_path),
             cwd=str(dataset_dir),
             env={**_base_env(), "PRIVATE_KEY": str(key)},
