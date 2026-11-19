@@ -32,6 +32,21 @@ Design goal: run wherever Python 3 is available with minimal setup. Signing is
 (obtained at onboarding and saved into `bin/`), so there is one manifest
 implementation.
 
+## Terminology
+
+- **Provider** (or **data provider**): the NHS provider organisation, such as a
+  hospital trust, that holds the tissue samples and runs this connector on
+  its own systems. Identified in the extract by its `provider_code`.
+- **SRI**: the **Service Report Identifier**, also known as the **Lab
+  Reference Number**: the reference of the pathology report a sample belongs
+  to (`service_report_identifier` in the extract).
+- **SDE**: the East-of-England **Secure Data Environment** (EE-SDE), which
+  receives the pseudonymised extract.
+- **Pseudonym**: a salted SHA-256 hash that stands in for a real identifier
+  (`pseudo_sri`, `pseudo_sample_id`), so the SDE never sees the original.
+- **Lookup table**: the provider-only record of which pseudonym belongs to
+  which real `sample_id`. It never leaves the provider's site.
+
 ## Where this sits in the architecture
 
 ```text
