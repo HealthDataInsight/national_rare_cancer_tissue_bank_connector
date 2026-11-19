@@ -129,33 +129,6 @@ class LookupAccumulates(unittest.TestCase):
         self.assertEqual(last_seen, second_stamp)  # refreshed per batch
         self.assertNotEqual(first_stamp, second_stamp)
 
-    def test_earlier_schema_db_is_migrated(self):
-        # A DB created with the earlier columns must keep working.
-        db = self._db()
-        conn = sqlite3.connect(db)
-        conn.execute(
-            "CREATE TABLE sample_lookup ("
-            "pseudo_sample_id TEXT PRIMARY KEY,"
-            "sample_id TEXT NOT NULL, provider_code TEXT,"
-            "active INTEGER NOT NULL DEFAULT 1)"
-        )
-        conn.execute("INSERT INTO sample_lookup VALUES ('POLD', 'OLD', 'RGT', 0)")
-        conn.commit()
-        conn.close()
-        with lookup.open_lookup_sink(db) as s:
-            s.add("NEW", "PNEW")
-        # Legacy row survives (active/provider_code dropped), new row lands.
-        self.assertEqual([r[0] for r in self._rows(db)], ["NEW", "OLD"])
-        with lookup.open_lookup_reader(db) as reader:
-            self.assertEqual(reader.resolve("POLD"), "OLD")
-        # Re-offering the legacy mapping backfills its NULL date_added.
-        with lookup.open_lookup_sink(db) as s:
-            s.add("OLD", "POLD")
-            stamp = s.run_stamp
-        rows = {r[0]: r for r in self._rows(db)}
-        self.assertEqual(rows["OLD"][1], stamp)  # date_added backfilled
-        self.assertEqual(rows["OLD"][2], stamp)  # last_seen_at refreshed
-
 
 class LookupConflictTripwire(unittest.TestCase):
     """Same pseudo_sample_id arriving with a different sample_id."""

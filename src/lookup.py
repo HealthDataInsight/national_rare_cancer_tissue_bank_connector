@@ -59,9 +59,6 @@ class LookupConflictError(Exception):
 class SqliteLookupSink:
     """Writes (pseudo_sample_id, sample_id) rows into SQLite.
 
-    The DB is local to the lab that owns the samples, so the provider is
-    implied by where the file lives — no provider column.
-
     Keyed on ``pseudo_sample_id`` (unique); re-running upserts, so a replayed
     extract refreshes rather than duplicates. Rows accumulate: ``date_added``
     records first sight, ``last_seen_at`` the latest batch that carried the
@@ -86,18 +83,6 @@ class SqliteLookupSink:
             " date_added TEXT,"
             " last_seen_at TEXT)"
         )
-        # Migrate an earlier-schema DB in place (each ALTER fails harmlessly
-        # when already applied).
-        for ddl in (
-            "ALTER TABLE sample_lookup ADD COLUMN date_added TEXT",
-            "ALTER TABLE sample_lookup ADD COLUMN last_seen_at TEXT",
-            "ALTER TABLE sample_lookup DROP COLUMN active",
-            "ALTER TABLE sample_lookup DROP COLUMN provider_code",
-        ):
-            try:
-                self._conn.execute(ddl)
-            except sqlite3.OperationalError:
-                pass
         return self
 
     def add(self, sample_id, pseudo_sample_id):
@@ -130,10 +115,7 @@ class SqliteLookupSink:
             "INSERT INTO sample_lookup (pseudo_sample_id, sample_id, date_added,"
             " last_seen_at) VALUES (?, ?, ?, ?)"
             " ON CONFLICT(pseudo_sample_id) DO UPDATE SET"
-            " last_seen_at=excluded.last_seen_at,"
-            # Backfill first-sight for rows migrated from an earlier schema
-            # (their date_added is NULL); never move an existing date.
-            " date_added=COALESCE(date_added, excluded.date_added)",
+            " last_seen_at=excluded.last_seen_at",
             (pseudo_sample_id, sample_id, self.run_stamp, self.run_stamp),
         )
         # Count new rows and refreshes separately so the run summary matches

@@ -73,6 +73,10 @@ catalogue pseudonym back to the real sample and pull it.
 
 - It holds the **plain** `sample_id`, so it is **lab-side only** — written
   outside `out/` and **never** part of the shipped `TO_COPY` bundle.
+- Each provider runs its own copy of the connector, so a lookup DB holds one
+  provider's mappings and is never merged with another's: when the SDE
+  requests a sample by pseudonym, it asks the provider that shipped it, who
+  resolves it from their own DB.
 - The real catalogue database and its connection details aren't available yet,
   so the default (and only implemented) target is a portable **SQLite** file
   (`db/sample_lookup.sqlite`, or wherever `TISSUE_BANK_LOOKUP_DB` points): a
