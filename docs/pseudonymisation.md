@@ -27,7 +27,13 @@ pseudo_sample_id = sha256_hex("sampleid_" + sample_id + TISSUE_BANK_PSEUDO_SALT)
 - **Validation gate:** a row is only shipped if `service_report_identifier`,
   `provider_code` and `sample_id` are **all present**. A row missing any of them
   is **skipped and tallied** (with a per-field breakdown in the summary), never
-  aborts the run.
+  aborts the run: an incomplete row is a data-quality problem confined to that
+  row — it cannot be linked or resolved anyway, dropping it cannot corrupt the
+  rest, and nothing partial is shipped. The tally tells the provider what to
+  fix, and because the lookup upserts, corrected rows can safely follow in a
+  later submission — one bad row does not block the rest of the extract.
+  (Contrast the header check below, where the whole file is untrustworthy, so
+  the run aborts.)
 - **Header check:** values are read **by column name** (`csv.DictReader`), so
   column order doesn't matter — but the input **must** have a header carrying
   exactly the expected columns. A missing header, a missing column, or an
