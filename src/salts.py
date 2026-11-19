@@ -4,7 +4,7 @@
   so pseudo_sri links at the SDE.
 - ``TISSUE_BANK_PSEUDO_SALT`` hashes sample_id. It is the lab's own and never
   shared, so holders of the SRI salt can't recompute pseudo_sample_ids from
-  known SRIs (CUH sample ids are SRI + " A").
+  known SRIs (a lab's sample id may be derived from its SRI).
 
 Both are secrets: they live in .env (see ``env.py``) or the environment,
 never in code.

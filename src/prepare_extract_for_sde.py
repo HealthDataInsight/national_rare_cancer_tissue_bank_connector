@@ -2,7 +2,8 @@
 """Prepare a tissue extract for the EE-SDE (step 1 of 2).
 
 Stages:
-  1. Read + validate the CUH tissue-bank extract CSV.
+  1. Read + validate the tissue-bank extract CSV (the 7-column format in
+     docs/pseudonymisation.md).
   2. Pseudonymise SRI and sample_id; pass the other columns through; write the
      output CSV into this run's own timestamped folder, ``out/<UTC stamp>/``,
      and record each shipped row's plain sample_id <-> pseudo_sample_id in a
@@ -55,7 +56,7 @@ log = logging.getLogger("prepare_extract_for_sde")
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Pseudonymise a CUH tissue extract and bundle it for the"
+        description="Pseudonymise a tissue-bank extract and bundle it for the"
         " EE-SDE (step 1 of 2; ship_to_sde.py delivers).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
