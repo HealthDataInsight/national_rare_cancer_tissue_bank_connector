@@ -51,8 +51,9 @@ from a source system is outside this repository.
 ## What leaves the provider's site (and what never does)
 
 - **Shipped to the SDE:** a gzipped CSV in which `service_report_identifier`
-  and `sample_id` are replaced by salted SHA-256 pseudonyms (the raw values are
-  dropped), plus a signed `Manifest.csv`.
+  (the **Service Report Identifier**, or **SRI**) and `sample_id` are replaced
+  by salted SHA-256 pseudonyms (the raw values are dropped), plus a signed
+  `Manifest.csv`.
 - **Stays with the provider:** `sample_lookup.sqlite` — the pseudonym ↔ real
   `sample_id` mapping that lets the provider resolve the SDE's sample
   requests. It contains plain sample ids, is written outside the shipped
@@ -148,7 +149,7 @@ Real environment variables override `.env`.
 
 | Variable                  | Purpose                                                                                                                  |
 |---------------------------|--------------------------------------------------------------------------------------------------------------------------|
-| `NDRS_PSEUDO_SALT`        | SRI salt, shared with NDRS for linkage. Provisioned out-of-band. Required.                                               |
+| `SRI_PSEUDO_SALT`         | SRI salt, shared for linkage at the SDE. Provisioned out-of-band. Required.                                              |
 | `TISSUE_BANK_PSEUDO_SALT` | sample_id salt: the lab's own secret, never shared. Generate once (`openssl rand -hex 32`) and keep it stable. Required. |
 | `SDE_PRIVATE_KEY`         | PEM private key (not OpenSSH format) for signing + SFTP. Required.                                                       |
 | `SDE_KEY_PASSPHRASE`      | Passphrase for the PEM key (signing + SFTP). Leave unset/empty for an unencrypted key.                                   |
@@ -190,8 +191,8 @@ server SSH key verified (see [Usage](#usage)).
 ## Pseudonymisation
 
 `service_report_identifier` and `sample_id` leave the site only as salted
-SHA-256 pseudonyms (`pseudo_sri` is the linkage key shared with the NDRS
-extract; `pseudo_sample_id` is derived with the lab's own salt). The full
+SHA-256 pseudonyms (`pseudo_sri` is the linkage key shared with the other
+extracts at the SDE; `pseudo_sample_id` is derived with the lab's own salt). The full
 recipe, the validation rules, the input/output column contract and the
 lab-side sample lookup table are documented in
 [docs/pseudonymisation.md](docs/pseudonymisation.md).
@@ -205,7 +206,7 @@ mise run tests
 ```
 
 No network needed. The tests use the production salts and nothing else:
-`.env` locally, the `NDRS_PSEUDO_SALT` / `TISSUE_BANK_PSEUDO_SALT` repository
+`.env` locally, the `SRI_PSEUDO_SALT` / `TISSUE_BANK_PSEUDO_SALT` repository
 secrets in CI. They fail, not skip, if either is missing, so a green run proves
 the pseudonymisation recipe works with the configured salts.
 

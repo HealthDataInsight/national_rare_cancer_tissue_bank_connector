@@ -8,17 +8,17 @@ run the connector.
 ## Recipe
 
 ```text
-pseudo_sri       = sha256_hex("servicereportidentifier_" + sri + NDRS_PSEUDO_SALT)
+pseudo_sri       = sha256_hex("servicereportidentifier_" + sri + SRI_PSEUDO_SALT)
 pseudo_sample_id = sha256_hex("sampleid_" + sample_id + TISSUE_BANK_PSEUDO_SALT)
 ```
 
 - `pseudo_sri` is the **linkage key** — a Python implementation of the
-  `ndr_pseudonymise` recipe, which the NDRS extract also uses. Every extract
+  `ndr_pseudonymise` recipe, which the other extracts also use. Every extract
   must derive it with the identical prefix, concatenation and salt, or linkage
   at the SDE silently breaks. The SRI is hashed **as-is** (no trimming).
 - `pseudo_sample_id` is an **internal** per-sample key (our own format): it
   pseudonymises the `sample_id` **alone** (no SRI mixed in), with the lab's own
-  salt so holders of the shared NDRS salt can't recompute it from known SRIs.
+  salt so holders of the shared SRI salt can't recompute it from known SRIs.
   Once sample ids are written to the lookup table, the `sampleid_` prefix and
   `TISSUE_BANK_PSEUDO_SALT` must stay stable.
 

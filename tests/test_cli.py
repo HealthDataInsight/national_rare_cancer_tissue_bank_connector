@@ -15,7 +15,7 @@ import pseudonymise
 import salts
 import ship_to_sde
 
-NDRS_SALT, TISSUE_BANK_SALT = salts.load()
+SRI_SALT, TISSUE_BANK_SALT = salts.load()
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -142,7 +142,7 @@ class PrepareEarlyValidation(unittest.TestCase):
 
     def test_missing_salt_fails_before_any_work(self):
         both = {
-            salts.NDRS_ENV_VAR: NDRS_SALT,
+            salts.SRI_ENV_VAR: SRI_SALT,
             salts.TISSUE_BANK_ENV_VAR: TISSUE_BANK_SALT,
         }
         no_dotenv = Path(tempfile.mkdtemp()) / "absent.env"  # else .env refills it
@@ -159,7 +159,7 @@ class PrepareEarlyValidation(unittest.TestCase):
                 self.assertEqual(list(self.out.iterdir()), [])
 
     def test_production_salts_reach_their_own_columns(self):
-        # The real run, with the configured salts: NDRS_PSEUDO_SALT ->
+        # The real run, with the configured salts: SRI_PSEUDO_SALT ->
         # pseudo_sri, TISSUE_BANK_PSEUDO_SALT -> pseudo_sample_id. (A swap is
         # only detectable once the two salts differ.)
         args = self._args()
@@ -178,7 +178,7 @@ class PrepareEarlyValidation(unittest.TestCase):
         (out,) = self.out.glob("*/tissue_extract_RGT_*.csv")
         with open(out, newline="", encoding="utf-8") as f:
             row = list(csv.reader(f))[1]  # TS16-00228 / "TS16-00228 A"
-        self.assertEqual(row[0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT))
+        self.assertEqual(row[0], pseudonymise.pseudonymise_sri("TS16-00228", SRI_SALT))
         self.assertEqual(
             row[1],
             pseudonymise.pseudonymise_sample_id("TS16-00228 A", TISSUE_BANK_SALT),

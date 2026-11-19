@@ -14,9 +14,9 @@ import pseudonymise
 import salts
 
 # The recipe is restated here independently of pseudonymise.py: a failure means
-# the code no longer derives pseudonyms the way NDRS (and the lookup table)
+# the code no longer derives pseudonyms the way the SDE (and the lookup table)
 # expect, under whatever production salts are configured.
-NDRS_SALT, TISSUE_BANK_SALT = salts.load()
+SRI_SALT, TISSUE_BANK_SALT = salts.load()
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 
@@ -27,8 +27,8 @@ def sha256_hex(text):
 class PseudonymVectors(unittest.TestCase):
     def test_pseudonymise_sri(self):
         self.assertEqual(
-            pseudonymise.pseudonymise_sri("ABC123", NDRS_SALT),
-            sha256_hex("servicereportidentifier_ABC123" + NDRS_SALT),
+            pseudonymise.pseudonymise_sri("ABC123", SRI_SALT),
+            sha256_hex("servicereportidentifier_ABC123" + SRI_SALT),
         )
 
     def test_pseudonymise_sample_id(self):
@@ -51,8 +51,8 @@ class PseudonymVectors(unittest.TestCase):
         # Whitespace is significant: the SRI is hashed as-is; any trimming
         # would change the hash and break linkage.
         self.assertNotEqual(
-            pseudonymise.pseudonymise_sri("ABC123", NDRS_SALT),
-            pseudonymise.pseudonymise_sri(" ABC123 ", NDRS_SALT),
+            pseudonymise.pseudonymise_sri("ABC123", SRI_SALT),
+            pseudonymise.pseudonymise_sri(" ABC123 ", SRI_SALT),
         )
 
 
@@ -62,7 +62,7 @@ class Transform(unittest.TestCase):
 
         out = Path(tempfile.mkdtemp()) / "out.csv"
         stats = pseudonymise.transform(
-            FIXTURES / "sample_extract.csv", out, NDRS_SALT, TISSUE_BANK_SALT
+            FIXTURES / "sample_extract.csv", out, SRI_SALT, TISSUE_BANK_SALT
         )
         with open(out, newline="", encoding="utf-8") as f:
             rows = list(csv.reader(f))
@@ -93,7 +93,7 @@ class Transform(unittest.TestCase):
         )
         src.write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))  # Excel CSV UTF-8
         out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        stats = pseudonymise.transform(src, out, SRI_SALT, TISSUE_BANK_SALT)
         # Header must be recognised despite the BOM — 1 data row, not 2.
         self.assertEqual((stats.read, stats.sent), (1, 1))
 
@@ -104,7 +104,7 @@ class Transform(unittest.TestCase):
         src = Path(tempfile.mkdtemp()) / "in.csv"
         src.write_text(text, encoding="utf-8")
         out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        stats = pseudonymise.transform(src, out, SRI_SALT, TISSUE_BANK_SALT)
         with open(out, newline="", encoding="utf-8") as f:
             return stats, list(csv.reader(f))
 
@@ -134,7 +134,7 @@ class Transform(unittest.TestCase):
         )
         self.assertEqual(stats.sent, 1)
         self.assertEqual(
-            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT)
+            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", SRI_SALT)
         )
         self.assertEqual(rows[1][2], "RGT")  # provider, not the raw SRI
         flat = ",".join(rows[1])
@@ -154,7 +154,7 @@ class Transform(unittest.TestCase):
             encoding="utf-8",
         )
         out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        stats = pseudonymise.transform(src, out, SRI_SALT, TISSUE_BANK_SALT)
         self.assertEqual(stats.skipped_malformed, 1)
         self.assertEqual(stats.sent, 1)
         flat = out.read_text(encoding="utf-8")
@@ -170,7 +170,7 @@ class Transform(unittest.TestCase):
             encoding="utf-8",
         )
         stats = pseudonymise.transform(
-            src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+            src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
         )
         self.assertEqual(stats.skipped_malformed, 1)
         self.assertEqual(stats.sent, 0)
@@ -187,7 +187,7 @@ class Transform(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
-                src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+                src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
             )
 
     def test_missing_column_rejected(self):
@@ -200,7 +200,7 @@ class Transform(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
-                src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+                src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
             )
 
     def test_unexpected_extra_column_rejected(self):
@@ -216,7 +216,7 @@ class Transform(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
-                src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+                src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
             )
 
     def test_headerless_file_rejected(self):
@@ -231,7 +231,7 @@ class Transform(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             pseudonymise.transform(
-                src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+                src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
             )
 
     def test_empty_file_rejected(self):
@@ -241,7 +241,7 @@ class Transform(unittest.TestCase):
         src.write_text("", encoding="utf-8")
         with self.assertRaises(ValueError):
             pseudonymise.transform(
-                src, src.parent / "out.csv", NDRS_SALT, TISSUE_BANK_SALT
+                src, src.parent / "out.csv", SRI_SALT, TISSUE_BANK_SALT
             )
 
     def test_lookup_conflict_aborts_the_transform(self):
@@ -261,7 +261,7 @@ class Transform(unittest.TestCase):
             pseudonymise.transform(
                 FIXTURES / "sample_extract.csv",
                 out,
-                NDRS_SALT,
+                SRI_SALT,
                 TISSUE_BANK_SALT,
                 lookup_sink=ConflictingSink(),
             )
@@ -279,7 +279,7 @@ class Transform(unittest.TestCase):
             encoding="utf-8",
         )
         out = src.parent / "out.csv"
-        stats = pseudonymise.transform(src, out, NDRS_SALT, TISSUE_BANK_SALT)
+        stats = pseudonymise.transform(src, out, SRI_SALT, TISSUE_BANK_SALT)
         self.assertEqual(stats.read, 2)
         self.assertEqual(stats.sent, 1)
         self.assertEqual(stats.skipped, 1)
@@ -303,7 +303,7 @@ class Transform(unittest.TestCase):
         _, rows = self._run()
         # First fixture data row is TS16-00228 / "TS16-00228 A".
         self.assertEqual(
-            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", NDRS_SALT)
+            rows[1][0], pseudonymise.pseudonymise_sri("TS16-00228", SRI_SALT)
         )
         self.assertEqual(
             rows[1][1],

@@ -23,7 +23,7 @@ Host-agnostic: stdlib + the manifest script's own tools (bash/openssl/gzip/
 ssh-keygen for the bash variant; powershell for the PowerShell variant).
 Secrets come from the environment, or from a .env file at the repo root (see
 .env.example; real env vars win):
-  NDRS_PSEUDO_SALT         SRI salt, shared with NDRS for linkage (required)
+  SRI_PSEUDO_SALT         SRI salt, shared for linkage at the SDE (required)
   TISSUE_BANK_PSEUDO_SALT  sample_id salt, the lab's own (required)
   SDE_PRIVATE_KEY          PEM private key for signing + SFTP (required)
   SDE_KEY_PASSPHRASE       the SSH/PEM key passphrase ("" if the key has none)
@@ -127,13 +127,13 @@ def run(args):
             % (lookup.DB_ENV_VAR, OUT_DIR)
         )
 
-    ndrs_salt, tissue_bank_salt = salts.load()
-    if ndrs_salt == tissue_bank_salt:
+    sri_salt, tissue_bank_salt = salts.load()
+    if sri_salt == tissue_bank_salt:
         log.warning(
             "%s equals %s: holders of the linkage salt can recompute "
             "pseudo_sample_ids",
             salts.TISSUE_BANK_ENV_VAR,
-            salts.NDRS_ENV_VAR,
+            salts.SRI_ENV_VAR,
         )
 
     # The signing stage's prerequisites are cheap — check them now, before
@@ -160,7 +160,7 @@ def run(args):
     log.info("Pseudonymising %s -> %s", in_path, out_csv)
     with lookup.open_lookup_sink(lookup_db) as sink:
         stats = pseudonymise.transform(
-            in_path, out_csv, ndrs_salt, tissue_bank_salt, lookup_sink=sink
+            in_path, out_csv, sri_salt, tissue_bank_salt, lookup_sink=sink
         )
     log.info(
         "read %d rows, wrote %d, skipped %d (missing required field), "

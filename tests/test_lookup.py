@@ -13,7 +13,7 @@ import lookup
 import pseudonymise
 import salts
 
-NDRS_SALT, TISSUE_BANK_SALT = salts.load()
+SRI_SALT, TISSUE_BANK_SALT = salts.load()
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 
@@ -32,7 +32,7 @@ class LookupTable(unittest.TestCase):
             stats = pseudonymise.transform(
                 FIXTURES / "sample_extract.csv",
                 out,
-                NDRS_SALT,
+                SRI_SALT,
                 TISSUE_BANK_SALT,
                 lookup_sink=sink,
             )
@@ -77,7 +77,7 @@ class LookupTable(unittest.TestCase):
             pseudonymise.transform(
                 FIXTURES / "sample_extract.csv",
                 out,
-                NDRS_SALT,
+                SRI_SALT,
                 TISSUE_BANK_SALT,
                 lookup_sink=sink,
             )

@@ -35,6 +35,6 @@ jobs:
       # repository secrets; without them the suite fails rather than skips.
       - name: Run test suite
         env:
-          NDRS_PSEUDO_SALT: ${{ secrets.NDRS_PSEUDO_SALT }}
+          SRI_PSEUDO_SALT: ${{ secrets.SRI_PSEUDO_SALT }}
           TISSUE_BANK_PSEUDO_SALT: ${{ secrets.TISSUE_BANK_PSEUDO_SALT }}
         run: mise run tests

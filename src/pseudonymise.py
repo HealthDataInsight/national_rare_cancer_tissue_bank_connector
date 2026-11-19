@@ -1,11 +1,11 @@
 """Pseudonymise a tissue-bank extract into the form shipped to the EE-SDE.
 
 Pure stdlib. The SRI pseudonym is a Python implementation of the
-``ndr_pseudonymise`` recipe, which the NDRS extract also uses — the SDE links
-tissue samples to NDRS tumour records by equality of these pseudonyms, without
+``ndr_pseudonymise`` recipe, which the other extracts also use — the SDE links
+tissue samples to their other records by equality of these pseudonyms, without
 ever seeing a raw identifier:
 
-    pseudo_sri       = sha256_hex("servicereportidentifier_" + sri + ndrs_salt)
+    pseudo_sri       = sha256_hex("servicereportidentifier_" + sri + sri_salt)
     pseudo_sample_id = sha256_hex("sampleid_" + sample_id + tissue_bank_salt)
 
 - ``pseudo_sri`` is the linkage key: linkage only works because every extract
@@ -93,7 +93,7 @@ class TransformStats:
     skipped_malformed: int = 0
 
 
-def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
+def transform(in_path, out_path, sri_salt, tissue_bank_salt, lookup_sink=None):
     """Stream the extract CSV at ``in_path`` to the pseudonymised ``out_path``.
 
     Drops the raw ``service_report_identifier`` and ``sample_id`` columns;
@@ -204,7 +204,7 @@ def transform(in_path, out_path, ndrs_salt, tissue_bank_salt, lookup_sink=None):
                 lookup_sink.add(sample_id, pseudo_sample_id)
             writer.writerow(
                 [
-                    pseudonymise_sri(sri, ndrs_salt),
+                    pseudonymise_sri(sri, sri_salt),
                     pseudo_sample_id,
                     provider,
                     year,

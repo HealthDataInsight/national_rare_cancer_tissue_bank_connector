@@ -18,7 +18,7 @@ import manifest_bundle
 import pseudonymise
 import salts
 
-NDRS_SALT, TISSUE_BANK_SALT = salts.load()
+SRI_SALT, TISSUE_BANK_SALT = salts.load()
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 _SCRIPT = manifest_bundle.find_script()
@@ -71,7 +71,7 @@ class BundleE2E(unittest.TestCase):
         pseudonymise.transform(
             FIXTURES / "sample_extract.csv",
             dataset / "extract.pseudo.csv",
-            NDRS_SALT,
+            SRI_SALT,
             TISSUE_BANK_SALT,
         )
 
@@ -133,7 +133,7 @@ class BundleE2E(unittest.TestCase):
         pseudonymise.transform(
             FIXTURES / "sample_extract.csv",
             dataset / "extract.pseudo.csv",
-            NDRS_SALT,
+            SRI_SALT,
             TISSUE_BANK_SALT,
         )
         # A key path relative to the test's cwd (NOT to dataset_dir).
