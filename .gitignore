@@ -12,9 +12,15 @@ venv/
 /db/*
 !/db/.keep
 
-# Run outputs: each run's pseudonymised CSV + TO_COPY/ bundle — never
-# commit any of it (the folder is created at runtime)
-/out/
+# Outbound run outputs: each run's pseudonymised CSV + TO_COPY/ bundle to send
+# to the SDE — never commit any of it (the folder is created at runtime)
+/to_sde/
+
+# Inbound SDE sample-request files dropped here by the user, and the
+# re-identified copies written beside them (which hold PLAIN sample ids) —
+# never commit any of it. The folder itself is kept via .keep.
+/from_sde/*
+!/from_sde/.keep
 
 # The EE-SDE-supplied signing script — never committed, wherever the data
 # provider drops it (all three names it may arrive under)

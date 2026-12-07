@@ -8,16 +8,21 @@ import logging
 import os
 from pathlib import Path
 
-# This file is <repo>/src/env.py. Everything local (.env, out/, db/) is
-# found relative to the repo root, wherever you run from.
+# This file is <repo>/src/env.py. Everything local (.env, to_sde/, from_sde/,
+# db/) is found relative to the repo root, wherever you run from.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOTENV = REPO_ROOT / ".env"
 # Where the EE-SDE-supplied manifest script lives (its README is tracked;
 # the script itself is git-ignored by name).
 BIN_DIR = REPO_ROOT / "bin"
-# Run outputs (git-ignored, created at runtime): each run writes its CSV and
-# TO_COPY/ bundle into its own timestamped folder under out/.
-OUT_DIR = REPO_ROOT / "out"
+# Outbound run outputs (git-ignored, created at runtime): each run writes its
+# pseudonymised CSV and TO_COPY/ bundle into its own timestamped folder under
+# to_sde/, ready to send to the SDE.
+TO_SDE_DIR = REPO_ROOT / "to_sde"
+# Inbound: where the user drops the SDE's sample-request files, and where the
+# re-identifier writes each re-identified copy beside its input. Holds plain
+# sample ids (git-ignored apart from from_sde/.keep).
+FROM_SDE_DIR = REPO_ROOT / "from_sde"
 
 
 PRIVATE_KEY_ENV_VAR = "SDE_PRIVATE_KEY"

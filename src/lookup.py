@@ -6,7 +6,7 @@ the originating lab resolve that pseudonym back to the real ``sample_id`` so the
 can pull the physical sample.
 
 It holds the PLAIN sample id, so it is **lab-side only** — it is written outside
-``out/`` and is NEVER part of the TO_COPY bundle shipped to the SDE.
+``to_sde/`` and is NEVER part of the TO_COPY bundle shipped to the SDE.
 
 The table only ever ACCUMULATES: every batch upserts its rows (``date_added``
 on first sight, ``last_seen_at`` refreshed each time). Nothing is deactivated

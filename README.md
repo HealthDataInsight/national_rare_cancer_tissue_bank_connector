@@ -13,15 +13,15 @@ The connector is run by the **data provider** — the organisation that holds
 the samples — entirely within their own environment, in **two steps**:
 
 1. **Prepare** (`prepare_extract_for_sde.py`): takes a tissue extract CSV, pseudonymises
-   the identifiers, signs the bundle, and leaves it in `out/<UTC timestamp>/TO_COPY/`
+   the identifiers, signs the bundle, and leaves it in `to_sde/<UTC timestamp>/TO_COPY/`
    for inspection.
 2. **Ship** (`ship_to_sde.py`): once the bundle looks right, uploads it to the
    East-of-England SDE by SFTP.
 
-Identifiable data never leaves the provider's site. (A mirror re-identifier,
-resolving the SDE's pseudonymised sample requests back to real sample ids, is
-planned for a later release; the lookup table it will need is already built
-by every run.)
+Identifiable data never leaves the provider's site. A mirror re-identifier
+(`reidentify_from_sde.py`) resolves the SDE's pseudonymised sample requests back
+to real sample ids, reading the lookup table every outbound run builds; its
+output holds plain sample ids and stays with the provider too.
 
 This repository contains **only** the connector — everything needed to run
 it, and nothing else. There is one way to run each step; the per-provider
@@ -53,12 +53,13 @@ implementation.
 Tissue-bank extract  ─►  Universal connector     ─►  EE-SDE
 (generic 7-column CSV)   (lookup, pseudo if          Manifest
                           new, store)                 script
-                              ▼  DB (for future re-identification)
+                              ▼  DB (for re-identification)
 ```
 
-This repository is the **Universal connector** (outbound:
-`prepare_extract_for_sde.py` + `ship_to_sde.py`), which maintains the lookup
-**DB** (`lookup.py`) that a future inbound re-identifier will read. It starts
+This repository is the **Universal connector**: the outbound steps
+(`prepare_extract_for_sde.py` + `ship_to_sde.py`) maintain the lookup **DB**
+(`lookup.py`), and the inbound `reidentify_from_sde.py` reads it back to resolve
+the SDE's sample requests to real sample ids. The outbound flow starts
 from a tissue-bank extract already in the generic 7-column format (header in
 [docs/pseudonymisation.md](docs/pseudonymisation.md)); producing that extract
 from a source system is outside this repository.
@@ -82,9 +83,11 @@ from a source system is outside this repository.
 - Tools for the SDE-supplied signing script: **bash, openssl (≥ 1.1.1), gzip,
   ssh-keygen** on PATH for the bash variant (`openssl` is tested with 4.1 and
   standard on Linux servers), or **powershell** for the PowerShell variant.
-- The **signing script** — the EE-SDE supplies its code at onboarding; it is
-  **not included in this repository**, and must not be modified (it is the
-  single manifest implementation the SDE validates submissions against).
+- The **signing script** — **not included in this repository**. The signing
+  scripts used to sign submissions for upload to the SDE are provided by the
+  **East-of-England SDE** (<https://easternsde.nhs.uk/>) at onboarding, and must
+  not be modified (the script is the single manifest implementation the SDE
+  validates submissions against).
   Save it as `bin/create_manifest.sh` (bash) or `bin/create_manifest.ps1`
   (PowerShell): the connector finds it there automatically and runs it, by
   full path, inside each run's output folder — the mode the SDE's own
@@ -124,13 +127,13 @@ All commands run from the repo root. Nothing is ever delivered by step 1 —
 shipping only happens when you run step 2.
 
 ```bash
-# Step 1 — prepare: validate, pseudonymise, sign, bundle:
+# Step 1 — prepare: validate, pseudonymise, sign, bundle (lands in to_sde/):
 python3 src/prepare_extract_for_sde.py --input extract.csv
 
 # Inspect what would be sent — each run gets its own timestamped folder
 # (the exact path is printed by step 1):
-ls out/<UTC timestamp>/TO_COPY/
-cat out/<UTC timestamp>/TO_COPY/Manifest.csv
+ls to_sde/<UTC timestamp>/TO_COPY/
+cat to_sde/<UTC timestamp>/TO_COPY/Manifest.csv
 
 # Step 2 — ship it to the SDE:
 python3 src/ship_to_sde.py \
@@ -139,8 +142,34 @@ python3 src/ship_to_sde.py \
 
 ```
 
+**Inbound — re-identify an SDE sample request:** when the SDE forwards a
+researcher's request (a CSV whose `pseudo_sample_id` column lists the
+pseudonyms), drop it into `from_sde/` and run:
+
+```bash
+# Reads from_sde/request.csv, writes from_sde/request_reidentified.csv
+python3 src/reidentify_from_sde.py --input request.csv
+```
+
+This re-identifies each pseudonym back to the plain `sample_id` through the
+lookup table and writes a copy beside the input with the `pseudo_sample_id`
+column **renamed to `sample_id`** and holding the matching comma-separated plain
+ids; every other column passes through unchanged. The re-identified file holds
+**only re-identified** sample ids; a `pseudo_sample_id` with no lookup entry is
+left out of it and recorded in the error file instead (see below). The output
+holds plain sample ids, so — like the lookup DB — it stays lab-side and never
+goes to the SDE.
+
+If any id can't be re-identified, the run also writes a companion
+`<name>_errors.csv` beside the output — the same columns as the input (keeping
+`pseudo_sample_id`), but only the problem rows, narrowed to that row's
+un-re-identified pseudonyms — and prints a loud banner telling you to open it. A
+fully re-identified run writes no error file (and clears any stale one from an
+earlier run). The run still exits 0; the banner and error file are what flag the
+problem.
+
 Wherever you run the command from, each run writes into its own fresh
-timestamped folder, `out/<UTC timestamp>/`, with the bundle in `TO_COPY/`
+timestamped folder, `to_sde/<UTC timestamp>/`, with the bundle in `TO_COPY/`
 inside it — earlier runs are left untouched as history, and the ship step
 always uploads the **newest** prepared run. After signing, the connector
 checks the manifest lists exactly the one file the run produced, aborting
@@ -190,7 +219,7 @@ connector logs a warning if the two salts are equal.
    Nothing partial ever leaves: bundling only starts after the whole transform
    has completed.
 2. Pseudonymise `service_report_identifier` and `sample_id`; pass the other five
-   columns through; write the output CSV into `out/`, and
+   columns through; write the output CSV into `to_sde/`, and
    record each shipped row's plain `sample_id` ↔ `pseudo_sample_id` in a
    **lab-side lookup table** (see below).
 3. The SDE-supplied manifest script → `TO_COPY/<name>.csv.gz` +
@@ -241,19 +270,27 @@ db/                  default home of the lookup DB (sample_lookup.sqlite, git-ig
 docs/                pseudonymisation details and decision records
 fixtures/            small sample extract for the tests
 bin/                 the EE-SDE-supplied signing script goes here (see Requirements)
-out/                 one timestamped folder per run, holding that run's CSV +
-                     TO_COPY/ bundle (git-ignored; created at runtime)
+to_sde/              outbound: one timestamped folder per run, holding that run's
+                     CSV + TO_COPY/ bundle to send (git-ignored; created at runtime)
+from_sde/            inbound: drop the SDE's sample-request files here; the
+                     re-identifier writes <name>_reidentified.csv beside each
+                     (plus <name>_errors.csv if any id can't be re-identified);
+                     holds plain sample ids; git-ignored apart from .keep
 src/                 the connector (plain modules, run as scripts):
   prepare_extract_for_sde.py
                      step 1 — prepare: validate, pseudonymise, sign, bundle
   ship_to_sde.py     step 2 — ship: SFTP the inspected bundle to the SDE
+  reidentify_from_sde.py
+                     inbound — re-identify an SDE sample-request CSV to plain
+                     sample ids
   pseudonymise.py    pure functions + streaming CSV transform
+  reidentify.py      streaming re-identify transform (pseudonym list -> sample ids)
   env.py             loads .env (salts, key, passphrase, lookup DB location)
   salts.py           the two pseudonymisation salts, read from .env
   manifest_bundle.py non-interactive wrapper around the SDE manifest script
   lookup.py          shared sample_id<->pseudo_sample_id DB (SQLite; read+write)
   sftp_deliver.py    paramiko SFTP delivery (Manifest.csv last, atomic)
-tests/               pseudonym recipe, transform, CLIs, lookup, optional bundle E2E
+tests/               pseudonym recipe, transform, re-identify, CLIs, lookup, bundle E2E
 pyproject.toml       dependency declaration (paramiko only); uv.lock pins versions
 ```
 

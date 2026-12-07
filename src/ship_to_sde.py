@@ -2,7 +2,7 @@
 """Deliver a prepared bundle to the EE-SDE by SFTP (step 2 of 2).
 
 Run ``prepare_extract_for_sde.py`` first: it leaves the signed bundle in its run
-folder, ``out/<UTC stamp>/TO_COPY/``. Inspect it, and when satisfied run
+folder, ``to_sde/<UTC stamp>/TO_COPY/``. Inspect it, and when satisfied run
 this to upload it — the NEWEST prepared run is shipped. Nothing is prepared
 or modified here; this step only delivers.
 
@@ -34,17 +34,17 @@ KEY_PHRASE_ENV_VAR = env.KEY_PHRASE_ENV_VAR
 
 
 def newest_bundle_dir():
-    """The newest run's ``TO_COPY/`` under out/, or None.
+    """The newest run's ``TO_COPY/`` under to_sde/, or None.
 
     Run folders are UTC timestamps, so lexicographic order is time order.
     When several prepared runs exist, the choice is announced with what is
     being passed over, so shipping an unexpected newer run (e.g. a
     colleague's on a shared machine) cannot happen silently.
     """
-    if not env.OUT_DIR.is_dir():
+    if not env.TO_SDE_DIR.is_dir():
         return None
     runs = sorted(
-        d for d in env.OUT_DIR.iterdir() if d.is_dir() and (d / "TO_COPY").is_dir()
+        d for d in env.TO_SDE_DIR.iterdir() if d.is_dir() and (d / "TO_COPY").is_dir()
     )
     if not runs:
         return None
@@ -54,7 +54,7 @@ def newest_bundle_dir():
             " if you meant an earlier run, delete the newer folder(s) and"
             " re-run",
             len(runs),
-            env.OUT_DIR,
+            env.TO_SDE_DIR,
             runs[-1].name,
             ", ".join(d.name for d in runs[:-1]),
         )
@@ -70,7 +70,7 @@ log = logging.getLogger("ship_to_sde")
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Upload the prepared out/TO_COPY bundle to the"
+        description="Upload the prepared to_sde/<run>/TO_COPY bundle to the"
         " EE-SDE (step 2 of 2; run prepare_extract_for_sde.py first).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -88,7 +88,7 @@ def run(args):
         raise FileNotFoundError(
             "nothing to ship: no prepared run under %s — run"
             " 'python src/prepare_extract_for_sde.py --input <extract.csv>' first"
-            % env.OUT_DIR
+            % env.TO_SDE_DIR
         )
     if not any(to_copy.iterdir()):
         raise FileNotFoundError(

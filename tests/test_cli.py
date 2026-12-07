@@ -22,10 +22,10 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 class PrepareEarlyValidation(unittest.TestCase):
     def setUp(self):
-        # Point out/, bin/, the key and the lookup DB at throwaway locations.
+        # Point to_sde/, bin/, the key and the lookup DB at throwaway locations.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.out = Path(tmp.name) / "out"
+        self.out = Path(tmp.name) / "to_sde"
         self.out.mkdir()
         self.bin = Path(tmp.name) / "bin"
         self.bin.mkdir()
@@ -34,7 +34,7 @@ class PrepareEarlyValidation(unittest.TestCase):
         key.write_text("not a real key; only existence is checked early\n")
         db = Path(tmp.name) / "db" / "sample_lookup.sqlite"
         for patcher in (
-            mock.patch.object(prepare_extract_for_sde, "OUT_DIR", self.out),
+            mock.patch.object(prepare_extract_for_sde, "TO_SDE_DIR", self.out),
             mock.patch.object(env, "BIN_DIR", self.bin),
             mock.patch.dict(
                 os.environ,
@@ -91,7 +91,7 @@ class PrepareEarlyValidation(unittest.TestCase):
 
     def test_missing_script_fails_before_any_work(self):
         # No script in bin/: the run must stop with guidance BEFORE the
-        # transform runs or any lookup row is written — nothing in out/.
+        # transform runs or any lookup row is written — nothing in to_sde/.
         (self.bin / "create_manifest.sh").unlink()
         with self.assertRaisesRegex(FileNotFoundError, "add your manifest script"):
             prepare_extract_for_sde.run(self._args())
@@ -106,7 +106,7 @@ class PrepareEarlyValidation(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_each_run_gets_its_own_timestamped_folder(self):
-        # Two runs must not share a folder: outputs land in out/<UTC stamp>/.
+        # Two runs must not share a folder: outputs land in to_sde/<UTC stamp>/.
         with (
             mock.patch.object(
                 prepare_extract_for_sde.manifest_bundle,
@@ -121,8 +121,8 @@ class PrepareEarlyValidation(unittest.TestCase):
         self.assertRegex(run_dir.name, r"^\d{8}T\d{6}Z$")
         (csv_file,) = run_dir.glob("tissue_extract_RGT_*.csv")
 
-    def test_lookup_db_inside_out_dir_rejected(self):
-        # Every data file in out/ is signed and shipped; a lookup DB
+    def test_lookup_db_inside_to_sde_dir_rejected(self):
+        # Every data file in to_sde/ is signed and shipped; a lookup DB
         # (plain sample ids) relocated in there must be refused up front.
         inside = self.out / "sample_lookup.sqlite"
         with mock.patch.dict(os.environ, {lookup.DB_ENV_VAR: str(inside)}):
@@ -191,9 +191,9 @@ class ShipEarlyValidation(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.out = Path(tmp.name) / "out"
+        self.out = Path(tmp.name) / "to_sde"
         self.to_copy = self.out / "20261116T120000Z" / "TO_COPY"
-        patcher = mock.patch.object(ship_to_sde.env, "OUT_DIR", self.out)
+        patcher = mock.patch.object(ship_to_sde.env, "TO_SDE_DIR", self.out)
         patcher.start()
         self.addCleanup(patcher.stop)
 
