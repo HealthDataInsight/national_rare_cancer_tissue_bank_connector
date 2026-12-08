@@ -109,7 +109,7 @@ def build_bundle(
 
     ``dataset_dir`` is the folder holding the file(s) to bundle — the SDE
     script's own term for it is ``DATASET_DIRECTORY`` ("the folder where the
-    data resides"). In the pipeline this is the run's ``out/<UTC stamp>/``
+    data resides"). In the pipeline this is the run's ``to_sde/<UTC stamp>/``
     folder created by ``prepare_extract_for_sde.py``; the tests pass temporary folders.
     It must contain the file(s) to ship and no non-empty ``TO_COPY/``.
     ``private_key`` is a PEM key path; ``passphrase`` is sent on stdin

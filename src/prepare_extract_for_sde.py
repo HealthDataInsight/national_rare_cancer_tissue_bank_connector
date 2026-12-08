@@ -5,7 +5,7 @@ Stages:
   1. Read + validate the tissue-bank extract CSV (the 7-column format in
      docs/pseudonymisation.md).
   2. Pseudonymise SRI and sample_id; pass the other columns through; write the
-     output CSV into this run's own timestamped folder, ``out/<UTC stamp>/``,
+     output CSV into this run's own timestamped folder, ``to_sde/<UTC stamp>/``,
      and record each shipped row's plain sample_id <-> pseudo_sample_id in a
      lab-side lookup table (SQLite; never shipped).
   3. Run the EE-SDE-supplied manifest script (saved into ``bin/`` at
@@ -49,8 +49,8 @@ import salts
 PRIVATE_KEY_ENV_VAR = env.PRIVATE_KEY_ENV_VAR
 KEY_PHRASE_ENV_VAR = env.KEY_PHRASE_ENV_VAR
 # Each run's outbound files (the pseudonymised CSV + TO_COPY/) go into a
-# fresh timestamped folder under here. Git-ignored, created at runtime.
-OUT_DIR = env.OUT_DIR
+# fresh timestamped folder under here (to_sde/). Git-ignored, created at runtime.
+TO_SDE_DIR = env.TO_SDE_DIR
 log = logging.getLogger("prepare_extract_for_sde")
 
 
@@ -120,12 +120,12 @@ def run(args):
 
     lookup_db = lookup.db_path()
     # Every data file in a run folder is signed and shipped, so a lookup DB
-    # (plain sample ids) relocated under out/ must never be used.
-    if OUT_DIR.resolve() in (lookup_db.resolve(), *lookup_db.resolve().parents):
+    # (plain sample ids) relocated under to_sde/ must never be used.
+    if TO_SDE_DIR.resolve() in (lookup_db.resolve(), *lookup_db.resolve().parents):
         raise ValueError(
             "%s must not be inside %s: it holds plain sample ids "
             "and files in that directory are shipped to the SDE"
-            % (lookup.DB_ENV_VAR, OUT_DIR)
+            % (lookup.DB_ENV_VAR, TO_SDE_DIR)
         )
 
     sri_salt, tissue_bank_salt = salts.load()
@@ -152,7 +152,7 @@ def run(args):
     # Stage 2: write the pseudonymised CSV into this run's own fresh
     # timestamped folder — nothing else can be in it, so the bundle is clean
     # by construction. Earlier runs' folders are left untouched as history.
-    run_dir = OUT_DIR / now.strftime("%Y%m%dT%H%M%SZ")
+    run_dir = TO_SDE_DIR / now.strftime("%Y%m%dT%H%M%SZ")
     run_dir.mkdir(parents=True, exist_ok=True)
     lookup_db.parent.mkdir(parents=True, exist_ok=True)
 
