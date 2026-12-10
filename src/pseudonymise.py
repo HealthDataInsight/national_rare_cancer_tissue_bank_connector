@@ -17,7 +17,7 @@ ever seeing a raw identifier:
 - The SRI is hashed as-is: NO trimming or normalisation — any cleaning would
   change the hash and break linkage.
 - A row is only shipped if its three required identifier fields -
-  ``service_report_identifier``, ``provider_code`` and ``sample_id`` - are all
+  ``service_report_identifier``, ``sri_provider_code`` and ``sample_id`` - are all
   present. Any row missing one can't be linked/keyed cleanly -> skip it and
   tally, never abort.
 
@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 INPUT_HEADER = [
     "service_report_identifier",
-    "provider_code",
+    "sri_provider_code",
     "sample_collection_year",
     "sample_id",
     "anatomical_site",
@@ -40,7 +40,7 @@ INPUT_HEADER = [
 OUTPUT_HEADER = [
     "pseudo_sri",
     "pseudo_sample_id",
-    "provider_code",
+    "sri_provider_code",
     "sample_collection_year",
     "anatomical_site",
     "ffpe_frozen",
@@ -71,7 +71,7 @@ def pseudonymise_sample_id(sample_id, salt):
 # The identifier fields every shipped row must carry. A row missing any of
 # these can't be linked (SRI), keyed per sample (sample_id) or attributed to a
 # provider, so it is skipped rather than shipped.
-REQUIRED_FIELDS = ("service_report_identifier", "provider_code", "sample_id")
+REQUIRED_FIELDS = ("service_report_identifier", "sri_provider_code", "sample_id")
 
 
 @dataclass
@@ -83,7 +83,7 @@ class TransformStats:
     # required field increments each relevant counter, so these can sum to more
     # than `skipped`.
     skipped_missing_sri: int = 0
-    skipped_missing_provider: int = 0
+    skipped_missing_sri_provider: int = 0
     skipped_missing_sample_id: int = 0
     # Rows whose physical cell count differs from the header's column count.
     # We read fields by column NAME, but a CSV data row carries no names — the
@@ -173,7 +173,7 @@ def transform(in_path, out_path, sri_salt, tissue_bank_salt, lookup_sink=None):
                 continue
             stats.read += 1
             sri = vals["service_report_identifier"]
-            provider = vals["provider_code"]
+            sri_provider = vals["sri_provider_code"]
             year = vals["sample_collection_year"]
             sample_id = vals["sample_id"]
             site = vals["anatomical_site"]
@@ -185,8 +185,8 @@ def transform(in_path, out_path, sri_salt, tissue_bank_salt, lookup_sink=None):
             if (sri or "").strip() == "":
                 stats.skipped_missing_sri += 1
                 missing = True
-            if (provider or "").strip() == "":
-                stats.skipped_missing_provider += 1
+            if (sri_provider or "").strip() == "":
+                stats.skipped_missing_sri_provider += 1
                 missing = True
             if (sample_id or "").strip() == "":
                 stats.skipped_missing_sample_id += 1
@@ -206,7 +206,7 @@ def transform(in_path, out_path, sri_salt, tissue_bank_salt, lookup_sink=None):
                 [
                     pseudonymise_sri(sri, sri_salt),
                     pseudo_sample_id,
-                    provider,
+                    sri_provider,
                     year,
                     site,
                     ffpe,

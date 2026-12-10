@@ -81,31 +81,33 @@ def default_output_name(provider, now=None):
 
 
 def peek_provider(in_path):
-    """First non-blank provider_code in the extract, for the file name.
+    """First non-blank sri_provider_code in the extract, for the file name.
 
-    The extract is per-trust, so the column is a single value in practice (the
-    ADR hardcodes the ODS code upstream) — the pipeline reads it from the data
-    rather than hardcoding any trust here.
+    The extract is per-trust today, so the column is a single value in practice
+    (the ADR hardcodes the ODS code upstream) — the pipeline reads it from the
+    data rather than hardcoding any trust here.
     """
     import csv
 
     with open(in_path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
-            raise ValueError("input file is empty — cannot determine provider_code")
+            raise ValueError("input file is empty — cannot determine sri_provider_code")
         cols = [
-            c for c in reader.fieldnames if (c or "").strip().lower() == "provider_code"
+            c
+            for c in reader.fieldnames
+            if (c or "").strip().lower() == "sri_provider_code"
         ]
         if not cols:
             raise ValueError(
-                "no provider_code column in the input header — cannot name the "
+                "no sri_provider_code column in the input header — cannot name the "
                 "output (header has: %s)" % ", ".join(reader.fieldnames)
             )
         for row in reader:
             value = (row.get(cols[0]) or "").strip()
             if value:
                 return value
-    raise ValueError("no non-blank provider_code found in the input")
+    raise ValueError("no non-blank sri_provider_code found in the input")
 
 
 def run(args):
@@ -211,9 +213,9 @@ def _summary(stats, bundled, to_copy, lookup_db, lookup_rows, lookup_refreshed):
                 "rows read        : %d" % stats.read,
                 "rows pseudonymised: %d" % stats.sent,
                 "rows skipped (missing required field): %d" % stats.skipped,
-                "  - missing SRI        : %d" % stats.skipped_missing_sri,
-                "  - missing provider   : %d" % stats.skipped_missing_provider,
-                "  - missing sample_id  : %d" % stats.skipped_missing_sample_id,
+                "  - missing SRI          : %d" % stats.skipped_missing_sri,
+                "  - missing SRI provider : %d" % stats.skipped_missing_sri_provider,
+                "  - missing sample_id    : %d" % stats.skipped_missing_sample_id,
                 "rows skipped (malformed row width): %d" % stats.skipped_malformed,
                 "lookup table rows: %d new (%d refreshed) -> %s"
                 % (lookup_rows, lookup_refreshed, lookup_db),
