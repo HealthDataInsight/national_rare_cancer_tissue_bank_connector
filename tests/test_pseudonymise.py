@@ -80,7 +80,7 @@ class Transform(unittest.TestCase):
     def test_skip_breakdown(self):
         stats, _ = self._run()
         self.assertEqual(stats.skipped_missing_sri, 1)
-        self.assertEqual(stats.skipped_missing_provider, 1)
+        self.assertEqual(stats.skipped_missing_sri_provider, 1)
         self.assertEqual(stats.skipped_missing_sample_id, 1)
 
     def test_utf8_bom_header_still_detected(self):
@@ -125,10 +125,10 @@ class Transform(unittest.TestCase):
 
     def test_header_with_sri_not_first_maps_correctly(self):
         # Review finding: positional reading shipped the raw SRI in the
-        # provider_code column when the SRI column had moved. By-name reading
+        # sri_provider_code column when the SRI column had moved. By-name reading
         # must map it correctly instead.
         stats, rows = self._transform_text(
-            "provider_code,service_report_identifier,sample_collection_year,"
+            "sri_provider_code,service_report_identifier,sample_collection_year,"
             "sample_id,anatomical_site,ffpe_frozen,specimen_type\n"
             "RGT,TS16-00228,2016,TS16-00228 A,719443008,441652008,123038009\n"
         )
@@ -285,7 +285,7 @@ class Transform(unittest.TestCase):
         self.assertEqual(stats.skipped, 1)
         self.assertEqual(stats.skipped_missing_sri, 1)
         self.assertEqual(stats.skipped_missing_sample_id, 1)
-        self.assertEqual(stats.skipped_missing_provider, 0)
+        self.assertEqual(stats.skipped_missing_sri_provider, 0)
 
     def test_header_and_no_raw_identifiers(self):
         _, rows = self._run()

@@ -36,7 +36,7 @@ implementation.
 
 - **Provider** (or **data provider**): the NHS provider organisation, such as a
   hospital trust, that holds the tissue samples and runs this connector on
-  its own systems. Identified in the extract by its `provider_code`.
+  its own systems. Identified in each extract row by its `sri_provider_code`.
 - **SRI**: the **Service Report Identifier**, also known as the **Lab
   Reference Number**: the reference of the pathology report a sample belongs
   to (`service_report_identifier` in the extract).
@@ -175,7 +175,7 @@ always uploads the **newest** prepared run. After signing, the connector
 checks the manifest lists exactly the one file the run produced, aborting
 (and removing that `TO_COPY/`) on any mismatch. The shipped
 file is named `tissue_extract_<provider>_<UTC timestamp>.csv.gz` automatically
-(provider read from the extract's `provider_code` column), so each submission
+(provider read from the extract's `sri_provider_code` column), so each submission
 says whose it is and never overwrites an earlier one. The lookup DB lives in
 `db/sample_lookup.sqlite` unless `TISSUE_BANK_LOOKUP_DB` says otherwise (see
 below).
@@ -213,7 +213,7 @@ connector logs a warning if the two salts are equal.
      expected columns (any order; missing, unexpected or unnamed columns are
      rejected).
    - **Row-level — failure skips that row** (tallied in the run summary, the
-     run continues): `service_report_identifier`, `provider_code` and
+     run continues): `service_report_identifier`, `sri_provider_code` and
      `sample_id` must all be **non-blank**, and the row's cell count must match
      the header. A skipped row is never shipped and never enters the lookup.
    Nothing partial ever leaves: bundling only starts after the whole transform

@@ -25,7 +25,7 @@ pseudo_sample_id = sha256_hex("sampleid_" + sample_id + TISSUE_BANK_PSEUDO_SALT)
 ## Validation
 
 - **Validation gate:** a row is only shipped if `service_report_identifier`,
-  `provider_code` and `sample_id` are **all present**. A row missing any of them
+  `sri_provider_code` and `sample_id` are **all present**. A row missing any of them
   is **skipped and tallied** (with a per-field breakdown in the summary), never
   aborts the run: an incomplete row is a data-quality problem confined to that
   row — it cannot be linked or resolved anyway, dropping it cannot corrupt the
@@ -49,13 +49,13 @@ pseudo_sample_id = sha256_hex("sampleid_" + sample_id + TISSUE_BANK_PSEUDO_SALT)
 Input columns (7, with header):
 
 ```csv
-service_report_identifier,provider_code,sample_collection_year,sample_id,anatomical_site,ffpe_frozen,specimen_type
+service_report_identifier,sri_provider_code,sample_collection_year,sample_id,anatomical_site,ffpe_frozen,specimen_type
 ```
 
 Output columns (7) — raw SRI and `sample_id` dropped, the rest pass through:
 
 ```csv
-pseudo_sri,pseudo_sample_id,provider_code,sample_collection_year,anatomical_site,ffpe_frozen,specimen_type
+pseudo_sri,pseudo_sample_id,sri_provider_code,sample_collection_year,anatomical_site,ffpe_frozen,specimen_type
 ```
 
 ## Sample lookup table (lab-side)
