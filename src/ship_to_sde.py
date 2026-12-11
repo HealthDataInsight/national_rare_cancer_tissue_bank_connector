@@ -87,8 +87,9 @@ def run(args):
     if to_copy is None:
         raise FileNotFoundError(
             "nothing to ship: no prepared run under %s — run 'python"
-            " src/prepare_extract_for_sde.py --input <extract.csv>"
-            " --metadata <metadata.csv>' first" % env.TO_SDE_DIR
+            " src/prepare_extract_for_sde.py --input <extract.csv>' first"
+            " (it reads the paired <stem>_metadata.csv automatically)"
+            % env.TO_SDE_DIR
         )
     if not any(to_copy.iterdir()):
         raise FileNotFoundError(

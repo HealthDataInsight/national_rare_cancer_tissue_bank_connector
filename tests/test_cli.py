@@ -47,19 +47,9 @@ class PrepareEarlyValidation(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def _args(self, *extra, metadata=None):
-        meta = (
-            metadata if metadata is not None else str(FIXTURES / "sample_metadata.csv")
-        )
-        return prepare_extract_for_sde.parse_args(
-            [
-                "--input",
-                str(FIXTURES / "sample_extract.csv"),
-                "--metadata",
-                meta,
-                *extra,
-            ]
-        )
+    def _args(self, *extra, input_path=None):
+        src = input_path or str(FIXTURES / "sample_extract.csv")
+        return prepare_extract_for_sde.parse_args(["--input", src, *extra])
 
     def _metadata_file(self, text):
         """Write a throwaway metadata CSV and return its path."""
@@ -67,19 +57,26 @@ class PrepareEarlyValidation(unittest.TestCase):
         p.write_text(text, encoding="utf-8")
         return p
 
-    def test_cli_surface_requires_input_and_metadata(self):
-        # The prepare step accepts only --input, --metadata (and -v); both
-        # files are required, and removed switches must be rejected, not
-        # silently ignored.
-        with self.assertRaises(SystemExit):  # --metadata is required
-            prepare_extract_for_sde.parse_args(
-                ["--input", str(FIXTURES / "sample_extract.csv")]
-            )
+    def _paired_input(self, metadata_text):
+        """Temp extract.csv (copy of the fixture) + its paired extract_metadata.csv.
+
+        Returns the extract path to pass as --input; the connector derives the
+        metadata name (<stem>_metadata.csv) from it.
+        """
+        d = Path(tempfile.mkdtemp())
+        extract = d / "extract.csv"
+        extract.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
+        (d / "extract_metadata.csv").write_text(metadata_text, encoding="utf-8")
+        return str(extract)
+
+    def test_cli_surface_requires_input(self):
+        # The prepare step accepts only --input (and -v); --input is required,
+        # and removed/unknown switches (including the dropped --metadata, now
+        # paired by name) must be rejected, not silently ignored.
         with self.assertRaises(SystemExit):  # --input is required
-            prepare_extract_for_sde.parse_args(
-                ["--metadata", str(FIXTURES / "sample_metadata.csv")]
-            )
+            prepare_extract_for_sde.parse_args([])
         for flag in (
+            "--metadata=m.csv",
             "--no-ship",
             "--output-name=x.csv",
             "--sftp-host=h",
@@ -108,8 +105,8 @@ class PrepareEarlyValidation(unittest.TestCase):
             prepare_extract_for_sde.default_output_name("R GT/..")
 
     def test_default_metadata_name_pairs_with_extract(self):
-        # The metadata is named from the extract by a shared base name: the SDE
-        # pairs <name>.csv with <name>_metadata.csv.
+        # The metadata is named from the extract by a shared stem:
+        # <name>.csv -> <name>_metadata.csv.
         self.assertEqual(
             prepare_extract_for_sde.default_metadata_name(
                 "tissue_extract_RGT_20261106T120000Z.csv"
@@ -126,7 +123,9 @@ class PrepareEarlyValidation(unittest.TestCase):
 
     def test_read_metadata_returns_submitter_provider(self):
         self.assertEqual(
-            prepare_extract_for_sde.read_metadata(FIXTURES / "sample_metadata.csv"),
+            prepare_extract_for_sde.read_metadata(
+                FIXTURES / "sample_extract_metadata.csv"
+            ),
             "RGT",
         )
 
@@ -195,8 +194,13 @@ class PrepareEarlyValidation(unittest.TestCase):
         self.assertEqual(prepare_extract_for_sde.read_metadata(meta), "RGT")
 
     def test_missing_metadata_file_fails_before_any_work(self):
-        with self.assertRaisesRegex(FileNotFoundError, "Metadata CSV not found"):
-            prepare_extract_for_sde.run(self._args(metadata="/no/such/metadata.csv"))
+        # An extract with no paired <stem>_metadata.csv beside it aborts early.
+        lonely = Path(tempfile.mkdtemp()) / "extract.csv"
+        lonely.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
+        with self.assertRaisesRegex(
+            FileNotFoundError, "metadata file not found.*extract_metadata.csv"
+        ):
+            prepare_extract_for_sde.run(self._args(input_path=str(lonely)))
         self.assertEqual(list(self.out.iterdir()), [])
 
     def _run_capturing_bundle(self, args):
@@ -231,7 +235,8 @@ class PrepareEarlyValidation(unittest.TestCase):
         # from the extract's stem with an _metadata.csv suffix.
         (meta_out,) = run_dir.glob("tissue_extract_RGT_*_metadata.csv")
         self.assertEqual(
-            meta_out.read_bytes(), (FIXTURES / "sample_metadata.csv").read_bytes()
+            meta_out.read_bytes(),
+            (FIXTURES / "sample_extract_metadata.csv").read_bytes(),
         )
         # Both the extract and the metadata are required in the manifest, and
         # the metadata name is the extract name with _metadata.csv.
@@ -246,11 +251,11 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_output_named_from_metadata_not_extract_rows(self):
         # The extract rows carry RGT, but the metadata's submitter code is RR8:
         # the output extract (and metadata) must be named from the metadata.
-        meta = self._metadata_file(
+        src = self._paired_input(
             self._GOOD_META_HEADER
             + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
         )
-        captured = self._run_capturing_bundle(self._args(metadata=str(meta)))
+        captured = self._run_capturing_bundle(self._args(input_path=src))
         run_dir = captured["run_dir"]
         extract = [
             p
@@ -265,11 +270,11 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_extract_row_data_unchanged_by_metadata(self):
         # The per-row sri_provider_code passes through verbatim regardless of
         # the metadata's provider code.
-        meta = self._metadata_file(
+        src = self._paired_input(
             self._GOOD_META_HEADER
             + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
         )
-        captured = self._run_capturing_bundle(self._args(metadata=str(meta)))
+        captured = self._run_capturing_bundle(self._args(input_path=src))
         (out,) = [
             p
             for p in captured["run_dir"].glob("tissue_extract_RR8_*.csv")

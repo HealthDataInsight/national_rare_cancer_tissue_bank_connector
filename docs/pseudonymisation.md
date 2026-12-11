@@ -61,9 +61,11 @@ pseudo_sri,pseudo_sample_id,sri_provider_code,sample_collection_year,anatomical_
 ## Submission metadata file
 
 Every submission is prepared with a **second file**: a per-submission metadata
-CSV, supplied with `--metadata`, that describes the extract. It is **copied
-verbatim** into the run folder and signed + shipped in the **same manifest
-bundle** as the pseudonymised extract — it is **never pseudonymised or
+CSV that describes the extract. It is **paired with the extract by name**, not a
+separate flag — for `--input foo.csv` the connector reads `foo_metadata.csv`
+beside it (a missing or mis-named file aborts the run with the expected name).
+It is **copied verbatim** into the run folder and signed + shipped in the **same
+manifest bundle** as the pseudonymised extract — it is **never pseudonymised or
 altered**. It carries only submission-level context and contact details (meant
 for the SDE) and **no sample-level identifiers**, so it does not touch the
 lookup DB.
@@ -75,8 +77,9 @@ snomed_ct_version,created,tissue_bank,mailbox,contact_name,contact_email,provide
 1.1.1,2026-11-11T09:09:15Z,Example NHS Foundation Trust,tissue-bank@example.org,Example Contact,example.contact@example.org,RGT
 ```
 
-**Validation (aborts the run before the expensive stages):** the file must
-exist, parse as CSV with exactly those columns (any order), hold exactly one
+**Validation (aborts the run before the expensive stages):** the paired
+`<extract stem>_metadata.csv` must exist, parse as CSV with exactly those
+columns (any order), hold exactly one
 non-blank data row (it is per-submission) with the same number of cells as the
 header (quote any value containing a comma), and that row's `provider_code` must
 be non-blank and alphanumeric (it names the output). Values are otherwise not
