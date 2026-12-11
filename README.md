@@ -37,7 +37,11 @@ implementation.
 
 - **Provider** (or **data provider**): the NHS provider organisation, such as a
   hospital trust, that holds the tissue samples and runs this connector on
-  its own systems. Identified in each extract row by its `sri_provider_code`.
+  its own systems. Each extract row carries an `sri_provider_code` naming the
+  provider that **reported that SRI** (today the same organisation; it may differ
+  in a future multi-trust extract). The **submitting tissue bank** for a whole
+  submission is named separately by the metadata `provider_code` (see
+  [docs/pseudonymisation.md](docs/pseudonymisation.md)).
 - **SRI**: the **Service Report Identifier**, also known as the **Lab
   Reference Number**: the reference of the pathology report a sample belongs
   to (`service_report_identifier` in the extract).
