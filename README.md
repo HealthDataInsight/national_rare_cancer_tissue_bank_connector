@@ -12,9 +12,10 @@ Rare Cancer Tissue Bank Discovery project, maintained by
 The connector is run by the **data provider** — the organisation that holds
 the samples — entirely within their own environment, in **two steps**:
 
-1. **Prepare** (`prepare_extract_for_sde.py`): takes a tissue extract CSV, pseudonymises
-   the identifiers, signs the bundle, and leaves it in `to_sde/<UTC timestamp>/TO_COPY/`
-   for inspection.
+1. **Prepare** (`prepare_extract_for_sde.py`): takes a tissue extract CSV and a
+   per-submission metadata CSV, pseudonymises the extract's identifiers, bundles both
+   files (the metadata verbatim), signs the bundle, and leaves it in
+   `to_sde/<UTC timestamp>/TO_COPY/` for inspection.
 2. **Ship** (`ship_to_sde.py`): once the bundle looks right, uploads it to the
    East-of-England SDE by SFTP.
 
@@ -127,8 +128,10 @@ All commands run from the repo root. Nothing is ever delivered by step 1 —
 shipping only happens when you run step 2.
 
 ```bash
-# Step 1 — prepare: validate, pseudonymise, sign, bundle (lands in to_sde/):
-python3 src/prepare_extract_for_sde.py --input extract.csv
+# Step 1 — prepare: validate, pseudonymise, sign, bundle (lands in to_sde/).
+# --metadata is the per-submission metadata CSV, shipped verbatim alongside
+# the extract (see docs/pseudonymisation.md):
+python3 src/prepare_extract_for_sde.py --input extract.csv --metadata metadata.csv
 
 # Inspect what would be sent — each run gets its own timestamped folder
 # (the exact path is printed by step 1):
@@ -206,12 +209,15 @@ connector logs a warning if the two salts are equal.
 
 **Step 1 — prepare (`prepare_extract_for_sde.py`):**
 
-1. Read + validate the extract CSV. Two levels of check (details in
+1. Read + validate the extract CSV (`--input`) and the per-submission metadata
+   CSV (`--metadata`). Checks (details in
    [docs/pseudonymisation.md](docs/pseudonymisation.md)):
    - **File-level — failure aborts the run** before anything is produced: the
-     file must be non-empty and its header must carry exactly the seven
-     expected columns (any order; missing, unexpected or unnamed columns are
-     rejected).
+     extract must be non-empty with a header carrying exactly the seven expected
+     columns (any order; missing, unexpected or unnamed columns are rejected);
+     the metadata must exist, parse with exactly its seven columns, hold exactly
+     one non-blank data row whose cell count matches the header, and carry a
+     non-blank, alphanumeric `provider_code` (which names the output).
    - **Row-level — failure skips that row** (tallied in the run summary, the
      run continues): `service_report_identifier`, `sri_provider_code` and
      `sample_id` must all be **non-blank**, and the row's cell count must match
@@ -221,10 +227,14 @@ connector logs a warning if the two salts are equal.
 2. Pseudonymise `service_report_identifier` and `sample_id`; pass the other five
    columns through; write the output CSV into `to_sde/`, and
    record each shipped row's plain `sample_id` ↔ `pseudo_sample_id` in a
-   **lab-side lookup table** (see below).
-3. The SDE-supplied manifest script → `TO_COPY/<name>.csv.gz` +
-   `TO_COPY/Manifest.csv` (gzip + RSA-PSS SHA-256 signature, base64), then a
-   run summary (rows read / sent / skipped; files bundled).
+   **lab-side lookup table** (see below). The metadata CSV is copied **verbatim**
+   into the same run folder (never pseudonymised or altered — it holds no
+   sample-level identifiers), named from the metadata's `provider_code`.
+3. The SDE-supplied manifest script → `TO_COPY/` holding **both** files as
+   `<name>.csv.gz` + `TO_COPY/Manifest.csv` (gzip + RSA-PSS SHA-256 signature,
+   base64). The strict manifest check requires exactly those two files; a stray
+   or missing file aborts and removes `TO_COPY/`. Then a run summary (metadata
+   file; rows read / sent / skipped; files bundled).
 
 **Step 2 — ship (`ship_to_sde.py`), after you have inspected `TO_COPY/`:**
 
@@ -268,7 +278,7 @@ tools are missing).
 ```text
 db/                  default home of the lookup DB (sample_lookup.sqlite, git-ignored)
 docs/                pseudonymisation details and decision records
-fixtures/            small sample extract for the tests
+fixtures/            small sample extract + submission metadata for the tests
 bin/                 the EE-SDE-supplied signing script goes here (see Requirements)
 to_sde/              outbound: one timestamped folder per run, holding that run's
                      CSV + TO_COPY/ bundle to send (git-ignored; created at runtime)

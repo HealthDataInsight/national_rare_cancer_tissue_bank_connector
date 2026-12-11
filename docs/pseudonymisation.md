@@ -58,6 +58,47 @@ Output columns (7) — raw SRI and `sample_id` dropped, the rest pass through:
 pseudo_sri,pseudo_sample_id,sri_provider_code,sample_collection_year,anatomical_site,ffpe_frozen,specimen_type
 ```
 
+## Submission metadata file
+
+Every submission is prepared with a **second file**: a per-submission metadata
+CSV, supplied with `--metadata`, that describes the extract. It is **copied
+verbatim** into the run folder and signed + shipped in the **same manifest
+bundle** as the pseudonymised extract — it is **never pseudonymised or
+altered**. It carries only submission-level context and contact details (meant
+for the SDE) and **no sample-level identifiers**, so it does not touch the
+lookup DB.
+
+A single-row CSV with a header carrying exactly these 7 columns:
+
+```csv
+snomed_ct_version,created,tissue_bank,mailbox,contact_name,contact_email,provider_code
+1.1.1,2026-11-11T09:09:15Z,Example NHS Foundation Trust,tissue-bank@example.org,Example Contact,example.contact@example.org,RGT
+```
+
+**Validation (aborts the run before the expensive stages):** the file must
+exist, parse as CSV with exactly those columns (any order), hold exactly one
+non-blank data row (it is per-submission) with the same number of cells as the
+header (quote any value containing a comma), and that row's `provider_code` must
+be non-blank and alphanumeric (it names the output). Values are otherwise not
+policed here — the file is shipped verbatim for the SDE to read.
+
+### The two provider codes
+
+There are two distinct provider codes, with different meanings — this is why
+the extract column was renamed to `sri_provider_code`:
+
+- **Metadata `provider_code`** — the **submitting tissue bank** (one per
+  submission). It identifies the submission and is the authoritative code used
+  to **name the output extract file** (`tissue_extract_<provider>_<stamp>.csv`).
+  The metadata is named from the extract's stem with an `_metadata.csv` suffix
+  (matching the connector's other derived names), as
+  `tissue_extract_<provider>_<stamp>_metadata.csv`.
+- **Extract `sri_provider_code`** (per row) — the **reporting provider tied to
+  each SRI**, which may hold **multiple/mixed** values across one extract. It is
+  passed through verbatim and is **never cross-checked** against the metadata:
+  mixed per-row codes are allowed, so the data and metadata are not compared and
+  a difference never aborts the run.
+
 ## Sample lookup table (lab-side)
 
 When the SDE requests a sample from the catalogue it refers to it by its
