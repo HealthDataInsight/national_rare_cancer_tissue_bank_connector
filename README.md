@@ -13,7 +13,7 @@ The connector is run by the **data provider** — the organisation that holds
 the samples — entirely within their own environment, in **two steps**:
 
 1. **Prepare** (`prepare_extract_for_sde.py`): takes a tissue extract CSV and its
-   paired per-submission metadata CSV (`<stem>_metadata.csv` beside it),
+   paired per-submission metadata CSV (`<stem>.metadata.csv` beside it),
    pseudonymises the extract's identifiers, bundles both files (the metadata
    verbatim), signs the bundle, and leaves it in `to_sde/<UTC timestamp>/TO_COPY/`
    for inspection.
@@ -135,7 +135,7 @@ shipping only happens when you run step 2.
 ```bash
 # Step 1 — prepare: validate, pseudonymise, sign, bundle (lands in to_sde/).
 # The per-submission metadata CSV is paired by name: for --input extract.csv it
-# reads extract_metadata.csv beside it (see docs/pseudonymisation.md):
+# reads extract.metadata.csv beside it (see docs/pseudonymisation.md):
 python3 src/prepare_extract_for_sde.py --input extract.csv
 
 # Inspect what would be sent — each run gets its own timestamped folder
@@ -215,12 +215,12 @@ connector logs a warning if the two salts are equal.
 **Step 1 — prepare (`prepare_extract_for_sde.py`):**
 
 1. Read + validate the extract CSV (`--input`) and its paired per-submission
-   metadata CSV (`<stem>_metadata.csv` beside it). Checks (details in
+   metadata CSV (`<stem>.metadata.csv` beside it). Checks (details in
    [docs/pseudonymisation.md](docs/pseudonymisation.md)):
    - **File-level — failure aborts the run** before anything is produced: the
      extract must be non-empty with a header carrying exactly the seven expected
      columns (any order; missing, unexpected or unnamed columns are rejected);
-     the paired `<stem>_metadata.csv` must exist, parse with exactly its seven
+     the paired `<stem>.metadata.csv` must exist, parse with exactly its seven
      columns, hold exactly one non-blank data row whose cell count matches the
      header, and carry a non-blank, alphanumeric `provider_code` (which names the
      output).

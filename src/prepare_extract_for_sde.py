@@ -5,7 +5,7 @@ Stages:
   1. Read + validate the tissue-bank extract CSV (the 7-column format in
      docs/pseudonymisation.md) and its per-submission metadata CSV. The metadata
      is paired by name, NOT a separate flag: for ``--input foo.csv`` it must sit
-     beside it as ``foo_metadata.csv`` (the 7-column format in
+     beside it as ``foo.metadata.csv`` (the 7-column format in
      docs/pseudonymisation.md).
   2. Pseudonymise SRI and sample_id; pass the other columns through; write the
      output CSV into this run's own timestamped folder, ``to_sde/<UTC stamp>/``,
@@ -37,7 +37,7 @@ Secrets come from the environment, or from a .env file at the repo root (see
   TISSUE_BANK_LOOKUP_DB    lookup DB location (default: db/sample_lookup.sqlite)
 
 Example:
-  # reads extract.csv and its paired extract_metadata.csv
+  # reads extract.csv and its paired extract.metadata.csv
   python src/prepare_extract_for_sde.py --input extract.csv
 """
 
@@ -77,9 +77,9 @@ METADATA_HEADER = [
     "provider_code",
 ]
 # The metadata file is paired with the extract by name, not a flag: the extract
-# <stem>.csv is accompanied by <stem>_metadata.csv (both the input the lab
-# supplies and the renamed copy shipped in the bundle use this suffix).
-METADATA_SUFFIX = "_metadata.csv"
+# <stem>.csv is accompanied by <stem>.metadata.csv. The lab supplies it under
+# that name and it ships under the SAME name (copied verbatim, not renamed).
+METADATA_SUFFIX = ".metadata.csv"
 
 
 def parse_args(argv=None):
@@ -92,7 +92,7 @@ def parse_args(argv=None):
         "--input",
         required=True,
         help="Input tissue extract CSV. Its metadata is read from the paired"
-        " <stem>_metadata.csv beside it (e.g. foo.csv -> foo_metadata.csv).",
+        " <stem>.metadata.csv beside it (e.g. foo.csv -> foo.metadata.csv).",
     )
     p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
     return p.parse_args(argv)
@@ -111,22 +111,6 @@ def default_output_name(provider, now=None):
         )
     now = now or datetime.now(timezone.utc)
     return "tissue_extract_%s_%s.csv" % (provider, now.strftime("%Y%m%dT%H%M%SZ"))
-
-
-def default_metadata_name(extract_name):
-    """Metadata file name paired with the extract: ``<extract stem>_metadata.csv``.
-
-    Derived from the extract's output name by an underscore suffix on the stem
-    (matching the connector's other derived names, ``_reidentified``/``_errors``,
-    and keeping the extension unambiguously ``.csv``), e.g.
-    ``tissue_extract_RGT_20261106T120000Z_metadata.csv``.
-    """
-    if not extract_name.endswith(".csv"):
-        raise ValueError(
-            "extract name must end in .csv to derive the metadata name, got: %r"
-            % extract_name
-        )
-    return extract_name[: -len(".csv")] + METADATA_SUFFIX
 
 
 def read_metadata(meta_path):
@@ -203,24 +187,26 @@ def run(args):
     in_path = Path(args.input).expanduser()
     if not in_path.is_file():
         raise FileNotFoundError("Input CSV not found: %s" % in_path)
-    # The metadata is paired with the extract by name — <stem>_metadata.csv
-    # beside it — not a separate flag. Be explicit about the expected name so a
-    # mis-named or missing file is easy to fix.
+    # The metadata is paired with the extract by name — not a separate flag.
+    # Derive it from --input: strip the .csv and add .metadata.csv, in the same
+    # directory (foo.csv -> foo.metadata.csv). Be explicit about the expected
+    # name so a mis-named or missing file is easy to fix.
     meta_path = in_path.with_name(in_path.stem + METADATA_SUFFIX)
     if not meta_path.is_file():
         raise FileNotFoundError(
             "metadata file not found: expected %s beside the extract %s"
-            " (name it <extract stem>_metadata.csv)"
+            " (name it <extract stem>.metadata.csv)"
             % (meta_path.name, in_path.name)
         )
     # Fail on bad preconditions BEFORE the expensive stages, not after them.
-    # The output file is named from the metadata's (submitter's) provider_code,
-    # not the extract rows — validating the metadata here also aborts early on a
-    # bad/empty/blank-provider metadata file.
+    # The output extract is named from the metadata's (submitter's)
+    # provider_code, not the extract rows — validating the metadata here also
+    # aborts early on a bad/empty/blank-provider metadata file. The metadata
+    # itself ships under the SAME name it was supplied with (copied verbatim).
     now = datetime.now(timezone.utc)
     provider = read_metadata(meta_path)
     output_name = default_output_name(provider, now)
-    metadata_name = default_metadata_name(output_name)
+    metadata_name = meta_path.name
 
     private_key = env.private_key_path()
 

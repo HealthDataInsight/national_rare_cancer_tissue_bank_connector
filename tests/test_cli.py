@@ -58,15 +58,15 @@ class PrepareEarlyValidation(unittest.TestCase):
         return p
 
     def _paired_input(self, metadata_text):
-        """Temp extract.csv (copy of the fixture) + its paired extract_metadata.csv.
+        """Temp extract.csv (copy of the fixture) + its paired extract.metadata.csv.
 
         Returns the extract path to pass as --input; the connector derives the
-        metadata name (<stem>_metadata.csv) from it.
+        metadata name (<stem>.metadata.csv) from it.
         """
         d = Path(tempfile.mkdtemp())
         extract = d / "extract.csv"
         extract.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
-        (d / "extract_metadata.csv").write_text(metadata_text, encoding="utf-8")
+        (d / "extract.metadata.csv").write_text(metadata_text, encoding="utf-8")
         return str(extract)
 
     def test_cli_surface_requires_input(self):
@@ -104,18 +104,6 @@ class PrepareEarlyValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare_extract_for_sde.default_output_name("R GT/..")
 
-    def test_default_metadata_name_pairs_with_extract(self):
-        # The metadata is named from the extract by a shared stem:
-        # <name>.csv -> <name>_metadata.csv.
-        self.assertEqual(
-            prepare_extract_for_sde.default_metadata_name(
-                "tissue_extract_RGT_20261106T120000Z.csv"
-            ),
-            "tissue_extract_RGT_20261106T120000Z_metadata.csv",
-        )
-        with self.assertRaises(ValueError):
-            prepare_extract_for_sde.default_metadata_name("not_a_csv.txt")
-
     _GOOD_META_HEADER = (
         "snomed_ct_version,created,tissue_bank,mailbox,"
         "contact_name,contact_email,provider_code\n"
@@ -124,7 +112,7 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_read_metadata_returns_submitter_provider(self):
         self.assertEqual(
             prepare_extract_for_sde.read_metadata(
-                FIXTURES / "sample_extract_metadata.csv"
+                FIXTURES / "sample_extract.metadata.csv"
             ),
             "RGT",
         )
@@ -194,11 +182,11 @@ class PrepareEarlyValidation(unittest.TestCase):
         self.assertEqual(prepare_extract_for_sde.read_metadata(meta), "RGT")
 
     def test_missing_metadata_file_fails_before_any_work(self):
-        # An extract with no paired <stem>_metadata.csv beside it aborts early.
+        # An extract with no paired <stem>.metadata.csv beside it aborts early.
         lonely = Path(tempfile.mkdtemp()) / "extract.csv"
         lonely.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
         with self.assertRaisesRegex(
-            FileNotFoundError, "metadata file not found.*extract_metadata.csv"
+            FileNotFoundError, r"metadata file not found.*extract\.metadata\.csv"
         ):
             prepare_extract_for_sde.run(self._args(input_path=str(lonely)))
         self.assertEqual(list(self.out.iterdir()), [])
@@ -231,41 +219,37 @@ class PrepareEarlyValidation(unittest.TestCase):
     def test_metadata_copied_verbatim_and_bundled_with_extract(self):
         captured = self._run_capturing_bundle(self._args())
         run_dir = captured["run_dir"]
-        # Metadata copied into the run folder byte-for-byte identical, named
-        # from the extract's stem with an _metadata.csv suffix.
-        (meta_out,) = run_dir.glob("tissue_extract_RGT_*_metadata.csv")
+        # Metadata copied into the run folder byte-for-byte identical, under the
+        # SAME name it was supplied with (not renamed).
+        meta_out = run_dir / "sample_extract.metadata.csv"
+        self.assertTrue(meta_out.is_file())
         self.assertEqual(
             meta_out.read_bytes(),
-            (FIXTURES / "sample_extract_metadata.csv").read_bytes(),
+            (FIXTURES / "sample_extract.metadata.csv").read_bytes(),
         )
-        # Both the extract and the metadata are required in the manifest, and
-        # the metadata name is the extract name with _metadata.csv.
+        # Both the extract and the metadata are required in the manifest: the
+        # extract renamed to tissue_extract_<provider>_<stamp>.csv, the metadata
+        # under its own name.
         self.assertEqual(len(captured["expected"]), 2)
-        meta = [n for n in captured["expected"] if n.endswith("_metadata.csv")]
-        extract = [n for n in captured["expected"] if not n.endswith("_metadata.csv")]
-        self.assertEqual(len(meta), 1)
+        meta = [n for n in captured["expected"] if n.endswith(".metadata.csv")]
+        extract = [n for n in captured["expected"] if not n.endswith(".metadata.csv")]
+        self.assertEqual(meta, ["sample_extract.metadata.csv"])
         self.assertEqual(len(extract), 1)
         self.assertTrue(extract[0].startswith("tissue_extract_RGT_"))
-        self.assertEqual(meta[0], extract[0][: -len(".csv")] + "_metadata.csv")
 
     def test_output_named_from_metadata_not_extract_rows(self):
         # The extract rows carry RGT, but the metadata's submitter code is RR8:
-        # the output extract (and metadata) must be named from the metadata.
+        # the output EXTRACT is named from the metadata (RR8), not the rows.
         src = self._paired_input(
             self._GOOD_META_HEADER
             + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
         )
         captured = self._run_capturing_bundle(self._args(input_path=src))
         run_dir = captured["run_dir"]
-        extract = [
-            p
-            for p in run_dir.glob("tissue_extract_RR8_*.csv")
-            if not p.name.endswith("_metadata.csv")
-        ]
-        self.assertEqual(len(extract), 1)
-        metadata = list(run_dir.glob("tissue_extract_RR8_*_metadata.csv"))
-        self.assertEqual(len(metadata), 1)
+        self.assertEqual(len(list(run_dir.glob("tissue_extract_RR8_*.csv"))), 1)
         self.assertEqual(list(run_dir.glob("tissue_extract_RGT_*.csv")), [])
+        # The metadata keeps the name it was supplied with (not renamed).
+        self.assertTrue((run_dir / "extract.metadata.csv").is_file())
 
     def test_extract_row_data_unchanged_by_metadata(self):
         # The per-row sri_provider_code passes through verbatim regardless of
@@ -275,11 +259,7 @@ class PrepareEarlyValidation(unittest.TestCase):
             + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
         )
         captured = self._run_capturing_bundle(self._args(input_path=src))
-        (out,) = [
-            p
-            for p in captured["run_dir"].glob("tissue_extract_RR8_*.csv")
-            if not p.name.endswith("_metadata.csv")
-        ]
+        (out,) = captured["run_dir"].glob("tissue_extract_RR8_*.csv")
         with open(out, newline="", encoding="utf-8") as f:
             rows = list(csv.reader(f))
         # Column 2 of every shipped data row is the extract's own RGT, not RR8.
@@ -314,13 +294,13 @@ class PrepareEarlyValidation(unittest.TestCase):
         with open(to_copy / "Manifest.csv", newline="", encoding="utf-8") as f:
             names = sorted(r["file_name"] for r in csv.DictReader(f))
         self.assertEqual(len(names), 2)
-        self.assertTrue(all(n.startswith("tissue_extract_RGT_") for n in names))
-        # One gzipped extract (<name>.csv.gz) and one gzipped metadata
-        # (<stem>_metadata.csv.gz), sharing the extract's stem.
-        meta = [n for n in names if n.endswith("_metadata.csv.gz")]
-        extract = [n for n in names if not n.endswith("_metadata.csv.gz")]
-        self.assertEqual(len(meta), 1)
+        # One gzipped extract (tissue_extract_<provider>_<stamp>.csv.gz) and one
+        # gzipped metadata under its own name (sample_extract.metadata.csv.gz).
+        meta = [n for n in names if n.endswith(".metadata.csv.gz")]
+        extract = [n for n in names if not n.endswith(".metadata.csv.gz")]
+        self.assertEqual(meta, ["sample_extract.metadata.csv.gz"])
         self.assertEqual(len(extract), 1)
+        self.assertTrue(extract[0].startswith("tissue_extract_RGT_"))
         self.assertTrue(extract[0].endswith(".csv.gz"))
 
     def test_missing_script_fails_before_any_work(self):
@@ -353,11 +333,7 @@ class PrepareEarlyValidation(unittest.TestCase):
                 prepare_extract_for_sde.run(self._args())
         (run_dir,) = [d for d in self.out.iterdir() if d.is_dir()]
         self.assertRegex(run_dir.name, r"^\d{8}T\d{6}Z$")
-        (csv_file,) = [
-            p
-            for p in run_dir.glob("tissue_extract_RGT_*.csv")
-            if not p.name.endswith("_metadata.csv")
-        ]
+        (csv_file,) = run_dir.glob("tissue_extract_RGT_*.csv")
 
     def test_lookup_db_inside_to_sde_dir_rejected(self):
         # Every data file in to_sde/ is signed and shipped; a lookup DB
@@ -413,11 +389,7 @@ class PrepareEarlyValidation(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "stop after stage 2"):
                 prepare_extract_for_sde.run(args)
-        (out,) = [
-            p
-            for p in self.out.glob("*/tissue_extract_RGT_*.csv")
-            if not p.name.endswith("_metadata.csv")
-        ]
+        (out,) = self.out.glob("*/tissue_extract_RGT_*.csv")
         with open(out, newline="", encoding="utf-8") as f:
             row = list(csv.reader(f))[1]  # TS16-00228 / "TS16-00228 A"
         self.assertEqual(row[0], pseudonymise.pseudonymise_sri("TS16-00228", SRI_SALT))

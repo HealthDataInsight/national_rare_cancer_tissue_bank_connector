@@ -62,7 +62,7 @@ pseudo_sri,pseudo_sample_id,sri_provider_code,sample_collection_year,anatomical_
 
 Every submission is prepared with a **second file**: a per-submission metadata
 CSV that describes the extract. It is **paired with the extract by name**, not a
-separate flag — for `--input foo.csv` the connector reads `foo_metadata.csv`
+separate flag — for `--input foo.csv` the connector reads `foo.metadata.csv`
 beside it (a missing or mis-named file aborts the run with the expected name).
 It is **copied verbatim** into the run folder and signed + shipped in the **same
 manifest bundle** as the pseudonymised extract — it is **never pseudonymised or
@@ -78,7 +78,7 @@ snomed_ct_version,created,tissue_bank,mailbox,contact_name,contact_email,provide
 ```
 
 **Validation (aborts the run before the expensive stages):** the paired
-`<extract stem>_metadata.csv` must exist, parse as CSV with exactly those
+`<extract stem>.metadata.csv` must exist, parse as CSV with exactly those
 columns (any order), hold exactly one
 non-blank data row (it is per-submission) with the same number of cells as the
 header (quote any value containing a comma), and that row's `provider_code` must
@@ -93,9 +93,9 @@ the extract column was renamed to `sri_provider_code`:
 - **Metadata `provider_code`** — the **submitting tissue bank** (one per
   submission). It identifies the submission and is the authoritative code used
   to **name the output extract file** (`tissue_extract_<provider>_<stamp>.csv`).
-  The metadata is named from the extract's stem with an `_metadata.csv` suffix
-  (matching the connector's other derived names), as
-  `tissue_extract_<provider>_<stamp>_metadata.csv`.
+  The metadata file is **not** renamed — it ships under the name it was supplied
+  with (`<extract stem>.metadata.csv`, paired with the input extract), copied
+  verbatim.
 - **Extract `sri_provider_code`** (per row) — the **reporting provider tied to
   each SRI**, which may hold **multiple/mixed** values across one extract. It is
   passed through verbatim and is **never cross-checked** against the metadata:
