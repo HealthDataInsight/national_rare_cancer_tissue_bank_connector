@@ -47,15 +47,36 @@ class PrepareEarlyValidation(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def _args(self, *extra):
-        return prepare_extract_for_sde.parse_args(
-            ["--input", str(FIXTURES / "sample_extract.csv"), *extra]
-        )
+    def _args(self, *extra, input_path=None):
+        src = input_path or str(FIXTURES / "sample_extract.csv")
+        return prepare_extract_for_sde.parse_args(["--input", src, *extra])
 
-    def test_cli_surface_is_input_only(self):
-        # The prepare step accepts only --input (and -v); removed switches
-        # must be rejected, not silently ignored.
+    def _metadata_file(self, text):
+        """Write a throwaway metadata CSV and return its path."""
+        p = Path(tempfile.mkdtemp()) / "metadata.csv"
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def _paired_input(self, metadata_text):
+        """Temp extract.csv (copy of the fixture) + its paired extract.metadata.csv.
+
+        Returns the extract path to pass as --input; the connector derives the
+        metadata name (<stem>.metadata.csv) from it.
+        """
+        d = Path(tempfile.mkdtemp())
+        extract = d / "extract.csv"
+        extract.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
+        (d / "extract.metadata.csv").write_text(metadata_text, encoding="utf-8")
+        return str(extract)
+
+    def test_cli_surface_requires_input(self):
+        # The prepare step accepts only --input (and -v); --input is required,
+        # and removed/unknown switches (including the dropped --metadata, now
+        # paired by name) must be rejected, not silently ignored.
+        with self.assertRaises(SystemExit):  # --input is required
+            prepare_extract_for_sde.parse_args([])
         for flag in (
+            "--metadata=m.csv",
             "--no-ship",
             "--output-name=x.csv",
             "--sftp-host=h",
@@ -83,11 +104,204 @@ class PrepareEarlyValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare_extract_for_sde.default_output_name("R GT/..")
 
-    def test_peek_provider_reads_from_data(self):
+    _GOOD_META_HEADER = (
+        "snomed_ct_version,created,tissue_bank,mailbox,"
+        "contact_name,contact_email,provider_code\n"
+    )
+
+    def test_read_metadata_returns_submitter_provider(self):
         self.assertEqual(
-            prepare_extract_for_sde.peek_provider(FIXTURES / "sample_extract.csv"),
+            prepare_extract_for_sde.read_metadata(
+                FIXTURES / "sample_extract.metadata.csv"
+            ),
             "RGT",
         )
+
+    def test_read_metadata_tolerates_trailing_blank_row(self):
+        meta = self._metadata_file(
+            self._GOOD_META_HEADER
+            + "1.1.1,2026-11-11T09:09:15Z,CUH,m@x.org,J,j@n.net,RGT\n\n"
+        )
+        self.assertEqual(prepare_extract_for_sde.read_metadata(meta), "RGT")
+
+    def test_read_metadata_bad_header_aborts(self):
+        meta = self._metadata_file("a,b,c\n1,2,3\n")
+        with self.assertRaisesRegex(ValueError, "metadata header"):
+            prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_empty_aborts(self):
+        meta = self._metadata_file("")
+        with self.assertRaisesRegex(ValueError, "metadata file is empty"):
+            prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_no_data_row_aborts(self):
+        meta = self._metadata_file(self._GOOD_META_HEADER)
+        with self.assertRaisesRegex(ValueError, "exactly one non-blank data row"):
+            prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_two_rows_aborts(self):
+        meta = self._metadata_file(
+            self._GOOD_META_HEADER
+            + "1.1.1,2026-11-11T09:09:15Z,CUH,m@x.org,J,j@n.net,RGT\n"
+            + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
+        )
+        with self.assertRaisesRegex(ValueError, "exactly one non-blank data row"):
+            prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_blank_provider_aborts(self):
+        meta = self._metadata_file(
+            self._GOOD_META_HEADER
+            + "1.1.1,2026-11-11T09:09:15Z,CUH,m@x.org,J,j@n.net,\n"
+        )
+        with self.assertRaisesRegex(ValueError, "provider_code is blank"):
+            prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_row_width_mismatch_aborts(self):
+        # Cell count must match the header: an extra cell would ship a
+        # malformed file verbatim, and an unquoted comma inside a value
+        # shifts every later column (so provider_code reads the wrong cell).
+        for label, row in (
+            ("extra cell", "1.1.1,2026-11-11T09:09:15Z,CUH,m@x.org,J,j@n.net,RGT,\n"),
+            (
+                "unquoted comma",
+                "1.1.1,2026-11-11T09:09:15Z,Cambridge, CUH,m@x.org,J,j@n.net,RGT\n",
+            ),
+            ("missing cell", "1.1.1,2026-11-11T09:09:15Z,CUH,m@x.org,J,j@n.net\n"),
+        ):
+            with self.subTest(label):
+                meta = self._metadata_file(self._GOOD_META_HEADER + row)
+                with self.assertRaisesRegex(ValueError, r"cells, header has 7"):
+                    prepare_extract_for_sde.read_metadata(meta)
+
+    def test_read_metadata_quoted_comma_accepted(self):
+        # A comma inside a properly quoted value is one cell, not a mismatch.
+        meta = self._metadata_file(
+            self._GOOD_META_HEADER
+            + '1.1.1,2026-11-11T09:09:15Z,"Cambridge, CUH",m@x.org,J,j@n.net,RGT\n'
+        )
+        self.assertEqual(prepare_extract_for_sde.read_metadata(meta), "RGT")
+
+    def test_missing_metadata_file_fails_before_any_work(self):
+        # An extract with no paired <stem>.metadata.csv beside it aborts early.
+        lonely = Path(tempfile.mkdtemp()) / "extract.csv"
+        lonely.write_bytes((FIXTURES / "sample_extract.csv").read_bytes())
+        with self.assertRaisesRegex(
+            FileNotFoundError, r"metadata file not found.*extract\.metadata\.csv"
+        ):
+            prepare_extract_for_sde.run(self._args(input_path=str(lonely)))
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def _run_capturing_bundle(self, args):
+        """Run prepare up to the bundle step; capture build_bundle's call.
+
+        Stops at the (mocked) bundle so no manifest script is needed. Returns
+        the captured ``run_dir`` and ``expected_files``.
+        """
+        captured = {}
+
+        def fake_build(run_dir, key, passphrase, script_path, expected_files):
+            captured["run_dir"] = run_dir
+            captured["expected"] = expected_files
+            raise RuntimeError("stop at bundle")
+
+        with (
+            mock.patch.object(
+                prepare_extract_for_sde.manifest_bundle,
+                "build_bundle",
+                side_effect=fake_build,
+            ),
+            self.assertLogs("prepare_extract_for_sde", "INFO"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stop at bundle"):
+                prepare_extract_for_sde.run(args)
+        return captured
+
+    def test_metadata_copied_verbatim_and_bundled_with_extract(self):
+        captured = self._run_capturing_bundle(self._args())
+        run_dir = captured["run_dir"]
+        # Metadata copied into the run folder byte-for-byte identical, under the
+        # SAME name it was supplied with (not renamed).
+        meta_out = run_dir / "sample_extract.metadata.csv"
+        self.assertTrue(meta_out.is_file())
+        self.assertEqual(
+            meta_out.read_bytes(),
+            (FIXTURES / "sample_extract.metadata.csv").read_bytes(),
+        )
+        # Both the extract and the metadata are required in the manifest: the
+        # extract renamed to tissue_extract_<provider>_<stamp>.csv, the metadata
+        # under its own name.
+        self.assertEqual(len(captured["expected"]), 2)
+        meta = [n for n in captured["expected"] if n.endswith(".metadata.csv")]
+        extract = [n for n in captured["expected"] if not n.endswith(".metadata.csv")]
+        self.assertEqual(meta, ["sample_extract.metadata.csv"])
+        self.assertEqual(len(extract), 1)
+        self.assertTrue(extract[0].startswith("tissue_extract_RGT_"))
+
+    def test_output_named_from_metadata_not_extract_rows(self):
+        # The extract rows carry RGT, but the metadata's submitter code is RR8:
+        # the output EXTRACT is named from the metadata (RR8), not the rows.
+        src = self._paired_input(
+            self._GOOD_META_HEADER
+            + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
+        )
+        captured = self._run_capturing_bundle(self._args(input_path=src))
+        run_dir = captured["run_dir"]
+        self.assertEqual(len(list(run_dir.glob("tissue_extract_RR8_*.csv"))), 1)
+        self.assertEqual(list(run_dir.glob("tissue_extract_RGT_*.csv")), [])
+        # The metadata keeps the name it was supplied with (not renamed).
+        self.assertTrue((run_dir / "extract.metadata.csv").is_file())
+
+    def test_extract_row_data_unchanged_by_metadata(self):
+        # The per-row sri_provider_code passes through verbatim regardless of
+        # the metadata's provider code.
+        src = self._paired_input(
+            self._GOOD_META_HEADER
+            + "1.1.1,2026-11-11T09:09:15Z,Leeds,m@x.org,K,k@n.net,RR8\n"
+        )
+        captured = self._run_capturing_bundle(self._args(input_path=src))
+        (out,) = captured["run_dir"].glob("tissue_extract_RR8_*.csv")
+        with open(out, newline="", encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+        # Column 2 of every shipped data row is the extract's own RGT, not RR8.
+        for row in rows[1:]:
+            self.assertEqual(row[2], "RGT")
+
+    @unittest.skipIf(
+        prepare_extract_for_sde.manifest_bundle.missing_tools(
+            Path("create_manifest.sh")
+        ),
+        "bash toolchain not on PATH",
+    )
+    def test_end_to_end_manifest_lists_extract_and_metadata(self):
+        # Acceptance: a real run (stub signing script) produces a TO_COPY whose
+        # Manifest.csv lists exactly the pseudonymised extract AND the metadata.
+        stub = (
+            "#!/bin/bash\n"
+            "read -r _p\n"
+            "mkdir -p TO_COPY\n"
+            'echo "file_name,file_size,signed_hash" > TO_COPY/Manifest.csv\n'
+            "for f in *; do\n"
+            '  [ -f "$f" ] || continue\n'
+            '  [ "$f" = "create_manifest.sh" ] && continue\n'
+            '  gzip -c "$f" > "TO_COPY/$f.gz"\n'
+            '  echo "\\"$f.gz\\",\\"1\\",\\"stub\\"" >> TO_COPY/Manifest.csv\n'
+            "done\n"
+        )
+        (self.bin / "create_manifest.sh").write_text(stub)
+        with self.assertLogs("prepare_extract_for_sde", "INFO"):
+            self.assertEqual(prepare_extract_for_sde.run(self._args()), 0)
+        (to_copy,) = self.out.glob("*/TO_COPY")
+        with open(to_copy / "Manifest.csv", newline="", encoding="utf-8") as f:
+            names = sorted(r["file_name"] for r in csv.DictReader(f))
+        self.assertEqual(len(names), 2)
+        # One gzipped extract (tissue_extract_<provider>_<stamp>.csv.gz) and one
+        # gzipped metadata under its own name (sample_extract.metadata.csv.gz).
+        meta = [n for n in names if n.endswith(".metadata.csv.gz")]
+        extract = [n for n in names if not n.endswith(".metadata.csv.gz")]
+        self.assertEqual(meta, ["sample_extract.metadata.csv.gz"])
+        self.assertEqual(len(extract), 1)
+        self.assertTrue(extract[0].startswith("tissue_extract_RGT_"))
+        self.assertTrue(extract[0].endswith(".csv.gz"))
 
     def test_missing_script_fails_before_any_work(self):
         # No script in bin/: the run must stop with guidance BEFORE the

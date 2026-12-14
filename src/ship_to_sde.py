@@ -86,8 +86,9 @@ def run(args):
     to_copy = newest_bundle_dir()
     if to_copy is None:
         raise FileNotFoundError(
-            "nothing to ship: no prepared run under %s — run"
-            " 'python src/prepare_extract_for_sde.py --input <extract.csv>' first"
+            "nothing to ship: no prepared run under %s — run 'python"
+            " src/prepare_extract_for_sde.py --input <extract.csv>' first"
+            " (it reads the paired <stem>.metadata.csv automatically)"
             % env.TO_SDE_DIR
         )
     if not any(to_copy.iterdir()):
