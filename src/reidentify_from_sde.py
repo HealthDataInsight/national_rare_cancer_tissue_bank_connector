@@ -11,7 +11,7 @@ comma-separated list of pseudonyms) into ``from_sde/`` and run
 
   python src/reidentify_from_sde.py --input request.csv
 
-reading ``from_sde/request.csv`` and writing ``from_sde/request_reidentified.csv``
+reading ``from_sde/request.csv`` and writing ``from_sde/request.reidentified.csv``
 beside it. A bare or relative ``--input`` is taken under ``from_sde/``; an
 absolute path is used as-is and its copy is written next to it.
 
@@ -21,7 +21,7 @@ What this command adds around the transform:
   * Refuses an input under ``to_sde/``: the re-identified copy holds PLAIN sample
     ids, and everything under that directory is bundled and shipped to the SDE.
   * When any ``pseudo_sample_id`` cannot be re-identified, writes a companion
-    ``<input stem>_errors.csv`` and prints a loud banner pointing the operator to
+    ``<input stem>.errors.csv`` and prints a loud banner pointing the operator to
     it. The run still exits 0 (the output is produced); a fully re-identified run
     writes no error file and clears any stale one.
 
@@ -68,13 +68,13 @@ def resolve_input(value):
 
 
 def output_name(in_path):
-    """Re-identified file name: the input stem + ``_reidentified.csv``."""
-    return "%s_reidentified.csv" % in_path.stem
+    """Re-identified file name: the input stem + ``.reidentified.csv``."""
+    return "%s.reidentified.csv" % in_path.stem
 
 
 def errors_name(in_path):
-    """Error file name: the input stem + ``_errors.csv``."""
-    return "%s_errors.csv" % in_path.stem
+    """Error file name: the input stem + ``.errors.csv``."""
+    return "%s.errors.csv" % in_path.stem
 
 
 def run(args):
