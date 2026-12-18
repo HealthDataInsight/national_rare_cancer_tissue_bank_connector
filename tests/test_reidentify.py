@@ -247,9 +247,9 @@ class TransformErrors(unittest.TestCase):
 
 class OutputName(unittest.TestCase):
     def test_stem_plus_reidentified(self):
-        # Input stem + _reidentified, no timestamp; the copy sits beside input.
+        # Input stem + .reidentified, no timestamp; the copy sits beside input.
         name = reidentify_from_sde.output_name(Path("/x/requests.csv"))
-        self.assertEqual(name, "requests_reidentified.csv")
+        self.assertEqual(name, "requests.reidentified.csv")
 
 
 class Cli(unittest.TestCase):
@@ -285,13 +285,13 @@ class Cli(unittest.TestCase):
     def test_bare_name_resolves_under_from_sde_and_writes_beside_input(self):
         rc = self._run("request.csv")  # bare name -> from_sde/request.csv
         self.assertEqual(rc, 0)
-        out = self.from_sde / "request_reidentified.csv"
+        out = self.from_sde / "request.reidentified.csv"
         self.assertTrue(out.is_file())
         rows = read_csv(out)
         self.assertEqual(rows[0], ["request_id", "sample_id"])  # column renamed
         self.assertEqual(rows[1], ["REQ-1", "TS16-00228 A, TS20-51096 A"])
         # Fully re-identified -> no companion error file.
-        self.assertFalse((self.from_sde / "request_errors.csv").exists())
+        self.assertFalse((self.from_sde / "request.errors.csv").exists())
 
     def test_not_reidentified_writes_error_file_beside_output(self):
         unknown = pseudo(UNKNOWN_SAMPLE)
@@ -303,12 +303,12 @@ class Cli(unittest.TestCase):
         rc = self._run("request.csv")
         self.assertEqual(rc, 0)  # un-re-identified ids flag loudly but don't fail
         # Main file: sample_id column, only the re-identified id (miss left out).
-        main = read_csv(self.from_sde / "request_reidentified.csv")
+        main = read_csv(self.from_sde / "request.reidentified.csv")
         self.assertEqual(main[0], ["request_id", "sample_id"])
         self.assertEqual(main[1], ["REQ-1", "TS16-00228 A"])
         # Error file keeps the pseudo_sample_id column; the problem row with the
         # FULL un-re-identified pseudonym.
-        err = self.from_sde / "request_errors.csv"
+        err = self.from_sde / "request.errors.csv"
         self.assertTrue(err.is_file())
         rows = read_csv(err)
         self.assertEqual(rows[0], ["request_id", "pseudo_sample_id"])
@@ -317,7 +317,7 @@ class Cli(unittest.TestCase):
     def test_clean_rerun_clears_stale_error_file(self):
         # First run leaves an error file; a later clean run must remove it so a
         # lingering file never misleads the user.
-        stale = self.from_sde / "request_errors.csv"
+        stale = self.from_sde / "request.errors.csv"
         stale.write_text("old,stale\n1,2\n", encoding="utf-8")
         rc = self._run("request.csv")  # self.input is fully resolvable
         self.assertEqual(rc, 0)
@@ -330,7 +330,7 @@ class Cli(unittest.TestCase):
         write_csv(inp, ["pseudo_sample_id"], [[self.cell]])
         rc = self._run(str(inp))
         self.assertEqual(rc, 0)
-        self.assertTrue((elsewhere / "req_reidentified.csv").is_file())
+        self.assertTrue((elsewhere / "req.reidentified.csv").is_file())
 
     def test_refuses_input_inside_to_sde_dir(self):
         # A request placed in the shipped to_sde/ would write its plain-id copy
@@ -339,7 +339,7 @@ class Cli(unittest.TestCase):
         write_csv(inp, ["pseudo_sample_id"], [[self.cell]])
         rc = self._run(str(inp))
         self.assertEqual(rc, 1)  # run_cli turns the ValueError into exit 1
-        self.assertFalse((self.to_sde / "request_reidentified.csv").exists())
+        self.assertFalse((self.to_sde / "request.reidentified.csv").exists())
 
     def test_missing_lookup_db_fails(self):
         rc = self._run("request.csv", db=self.tmp / "absent.sqlite")
@@ -355,7 +355,7 @@ class Alert(unittest.TestCase):
         stats = reidentify.ReidentifyStats(
             pseudo_sample_ids=5, not_reidentified=3, rows_with_errors=2
         )
-        errors_csv = Path("/x/from_sde/request_errors.csv")
+        errors_csv = Path("/x/from_sde/request.errors.csv")
         stream = io.StringIO()  # not a tty -> no ANSI escapes
         reidentify_from_sde._alert(stats, errors_csv, stream=stream)
         text = stream.getvalue()

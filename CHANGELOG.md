@@ -13,11 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an SDE sample-request CSV from `from_sde/` whose `pseudo_sample_id` column is a
   comma-separated list of pseudonyms, re-identifies each back to the originating
   lab's plain `sample_id` via the lab-side lookup table, and writes a
-  `<name>_reidentified.csv` copy beside the input with that column renamed to
+  `<name>.reidentified.csv` copy beside the input with that column renamed to
   `sample_id` (other columns pass through; it holds plain sample ids and is refused
   inside `to_sde/`). The re-identified file carries only re-identified sample ids;
   a `pseudo_sample_id` with no lookup entry is left out and recorded instead in a
-  companion `<name>_errors.csv` (same columns as the input, keeping
+  companion `<name>.errors.csv` (same columns as the input, keeping
   `pseudo_sample_id`, only the problem rows with the full un-re-identified ids),
   logged, with a loud banner pointing the user to it. A row whose field count
   doesn't match the header aborts the run
