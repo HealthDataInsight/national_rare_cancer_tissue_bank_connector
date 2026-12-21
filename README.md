@@ -155,7 +155,7 @@ researcher's request (a CSV whose `pseudo_sample_id` column lists the
 pseudonyms), drop it into `from_sde/` and run:
 
 ```bash
-# Reads from_sde/request.csv, writes from_sde/request_reidentified.csv
+# Reads from_sde/request.csv, writes from_sde/request.reidentified.csv
 python3 src/reidentify_from_sde.py --input request.csv
 ```
 
@@ -169,7 +169,7 @@ holds plain sample ids, so — like the lookup DB — it stays lab-side and neve
 goes to the SDE.
 
 If any id can't be re-identified, the run also writes a companion
-`<name>_errors.csv` beside the output — the same columns as the input (keeping
+`<name>.errors.csv` beside the output — the same columns as the input (keeping
 `pseudo_sample_id`), but only the problem rows, narrowed to that row's
 un-re-identified pseudonyms — and prints a loud banner telling you to open it. A
 fully re-identified run writes no error file (and clears any stale one from an
@@ -289,8 +289,8 @@ bin/                 the EE-SDE-supplied signing script goes here (see Requireme
 to_sde/              outbound: one timestamped folder per run, holding that run's
                      CSV + TO_COPY/ bundle to send (git-ignored; created at runtime)
 from_sde/            inbound: drop the SDE's sample-request files here; the
-                     re-identifier writes <name>_reidentified.csv beside each
-                     (plus <name>_errors.csv if any id can't be re-identified);
+                     re-identifier writes <name>.reidentified.csv beside each
+                     (plus <name>.errors.csv if any id can't be re-identified);
                      holds plain sample ids; git-ignored apart from .keep
 src/                 the connector (plain modules, run as scripts):
   prepare_extract_for_sde.py
